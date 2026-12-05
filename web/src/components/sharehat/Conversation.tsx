@@ -4,6 +4,7 @@ import { ArrowDownIcon, CheckCheckIcon, CheckIcon, CopyIcon, DownloadIcon, Rotat
 import { FileTypeIcon } from "./FileTypeIcon"
 import { Avatar } from "./Avatar"
 import { Shape } from "./Shapes"
+import type { Activity } from "@/session/engine"
 import type { Profile } from "@/lib/identity"
 import { fileKind } from "@/lib/fileTypes"
 import { Button } from "@/components/ui/button"
@@ -25,7 +26,7 @@ const pop = { type: "spring", stiffness: 520, damping: 30, mass: 0.7 } as const
  * files show a ring around their icon, and a "jump to latest" button with an unread count appears when
  * you've scrolled up. New arrivals are announced once to screen readers.
  */
-export function Conversation({ items, engine, filter = "all", empty, dense, me, peer }: { items: TimelineItem[]; engine: ShareHatSession; filter?: Filter; empty?: React.ReactNode; dense?: boolean; me?: Profile; peer?: Profile | null }) {
+export function Conversation({ items, engine, filter = "all", empty, dense, me, peer, activity, receipts = true }: { items: TimelineItem[]; engine: ShareHatSession; filter?: Filter; empty?: React.ReactNode; dense?: boolean; me?: Profile; peer?: Profile | null; activity?: Activity | null; receipts?: boolean }) {
   const end = useRef<HTMLDivElement>(null)
   const [atBottom, setAtBottom] = useState(true)
   const [unread, setUnread] = useState(0)
@@ -61,6 +62,23 @@ export function Conversation({ items, engine, filter = "all", empty, dense, me, 
       requestAnimationFrame(() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" }))
     } else if (incoming.length) setUnread((n) => n + incoming.length)
   }, [items.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Read receipts: incoming items count as seen while the newest message is on screen and the tab is visible.
+  useEffect(() => {
+    const mark = () => {
+      if (!atBottom || document.visibilityState !== "visible") return
+      const ids = items.filter((i) => i.kind !== "system" && i.dir === "in" && (i.kind === "text" || i.state === "done")).map((i) => i.id)
+      if (ids.length) engine.markSeen(ids)
+    }
+    mark()
+    document.addEventListener("visibilitychange", mark)
+    return () => document.removeEventListener("visibilitychange", mark)
+  }, [atBottom, items, engine])
+
+  // Keep the typing bubble in view when it appears.
+  useEffect(() => {
+    if (activity && atBottom) requestAnimationFrame(() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" }))
+  }, [activity]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Start at the bottom when the list first appears or the filter changes.
   useEffect(() => {
@@ -101,6 +119,7 @@ export function Conversation({ items, engine, filter = "all", empty, dense, me, 
               })}
             </AnimatePresence>
           </ol>
+          <AnimatePresence>{activity && filter !== "files" && <ActivityBubble key="activity" activity={activity} peer={peer ?? null} />}</AnimatePresence>
           <div ref={end} aria-hidden className="h-px" />
           <AnimatePresence>
             {!atBottom && (
@@ -160,7 +179,7 @@ function SystemRow({ text, tone, ts }: { text: string; tone: string; ts: number 
 }
 
 /** Sending → queued clock; delivered → double tick that draws in. */
-function Ticks({ state }: { state: TextItem["state"] }) {
+function Ticks({ state, seen }: { state: TextItem["state"]; seen?: boolean }) {
   return (
     <AnimatePresence mode="wait" initial={false}>
       {state === "queued" ? (
@@ -169,9 +188,9 @@ function Ticks({ state }: { state: TextItem["state"] }) {
           <span className="sr-only">Queued</span>
         </motion.span>
       ) : (
-        <motion.span key="d" initial={{ opacity: 0, scale: 0.4, x: -4 }} animate={{ opacity: 1, scale: 1, x: 0 }} transition={pop}>
+        <motion.span key={seen ? "s" : "d"} initial={{ opacity: 0, scale: 0.4, x: -4 }} animate={{ opacity: 1, scale: 1, x: 0 }} transition={pop} className={cn(seen && "text-[#6CB8FF]")}>
           <CheckCheckIcon className="size-3.5" aria-hidden strokeWidth={2.4} />
-          <span className="sr-only">Delivered</span>
+          <span className="sr-only">{seen ? "Seen" : "Delivered"}</span>
         </motion.span>
       )}
     </AnimatePresence>
@@ -216,7 +235,7 @@ function TextBubble({ item, engine, dense }: { item: TextItem; engine: ShareHatS
         {/* Telegram puts time + ticks inside the bubble, bottom-right. */}
         <span className={cn("tabular float-right mt-1.5 ml-3 inline-flex translate-y-0.5 items-center gap-1 text-[11px] leading-none", out ? "opacity-70" : "text-muted-foreground")}>
           {time(item.ts)}
-          {out && <Ticks state={item.state} />}
+          {out && <Ticks state={item.state} seen={item.seen} />}
         </span>
       </motion.div>
       {!out && (
@@ -230,6 +249,7 @@ function TextBubble({ item, engine, dense }: { item: TextItem; engine: ShareHatS
         </Button>
       )}
       {out && queued && <span className="text-[11px] text-muted-foreground">Sends when connected</span>}
+      <AnimatePresence>{out && item.peerCopied && <PeerTag icon={<CopyIcon className="size-3" />} label="Copied" />}</AnimatePresence>
     </div>
   )
 }
@@ -327,11 +347,61 @@ function FileCard({ item, engine, dense }: { item: FileItem; engine: ShareHatSes
           </a>
         </Button>
       )}
+      <AnimatePresence>{out && item.peerSaved && <PeerTag icon={<DownloadIcon className="size-3" />} label="Saved" onCard />}</AnimatePresence>
       {item.state === "failed" && out && (
         <span className="flex items-center gap-1.5 text-xs">
           <RotateCcwIcon className="size-3" /> Send it again once reconnected.
         </span>
       )}
     </div>
+  )
+}
+
+/** A small tag under your message when the other side copied or saved it. */
+function PeerTag({ icon, label, onCard }: { icon: React.ReactNode; label: string; onCard?: boolean }) {
+  return (
+    <motion.span
+      initial={{ opacity: 0, scale: 0.6, y: -4 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      transition={pop}
+      className={cn("inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium", onCard ? "bg-white/80 text-current" : "bg-mint text-mint-foreground")}
+    >
+      {icon}
+      {label}
+    </motion.span>
+  )
+}
+
+const ACTIVITY_LABEL: Record<Activity, string> = { typing: "typing", choosing: "choosing a file", dragging: "dropping files" }
+
+/** Telegram-style "typing…" bubble with their avatar and bouncing dots. */
+function ActivityBubble({ activity, peer }: { activity: Activity; peer: Profile | null }) {
+  const reduce = useReducedMotion()
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.8, y: 10 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.8, y: 6 }}
+      transition={pop}
+      style={{ transformOrigin: "0% 100%" }}
+      className="mt-3 flex items-end gap-2"
+      aria-hidden
+    >
+      <span className="w-8 shrink-0">{peer && <Avatar profile={peer} size={32} />}</span>
+      <div className="flex items-center gap-2 rounded-[20px] rounded-bl-md bg-muted px-3.5 py-2.5">
+        <span className="flex items-center gap-1">
+          {[0, 1, 2].map((i) => (
+            <motion.span
+              key={i}
+              className="size-1.5 rounded-full bg-muted-foreground"
+              animate={reduce ? undefined : { y: [0, -4, 0], opacity: [0.5, 1, 0.5] }}
+              transition={{ repeat: Infinity, duration: 0.9, delay: i * 0.15, ease: "easeInOut" }}
+            />
+          ))}
+        </span>
+        {activity !== "typing" && <span className="text-xs text-muted-foreground">{ACTIVITY_LABEL[activity]}</span>}
+      </div>
+    </motion.div>
   )
 }

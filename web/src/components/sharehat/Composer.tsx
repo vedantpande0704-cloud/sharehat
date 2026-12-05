@@ -23,10 +23,12 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
     if (!has) return
     engine.sendText(text)
     setText("")
+    engine.setActivity(null)
     if ("vibrate" in navigator && matchMedia("(pointer: coarse)").matches) navigator.vibrate(6)
     area.current?.focus()
   }
   const sendFiles = (files: FileList | null) => {
+    engine.setActivity(null)
     if (!files) return
     for (const f of Array.from(files)) {
       const err = engine.sendFile(f)
@@ -41,7 +43,12 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
         send()
       }}
     >
-      <Button type="button" variant="white" size={compact ? "icon-sm" : "icon"} className="pointer-coarse:size-11" onClick={() => fileRef.current?.click()} aria-label="Attach files" title={connected ? "Attach files" : "Files send once connected"}>
+      <Button type="button" variant="white" size={compact ? "icon-sm" : "icon"} className="pointer-coarse:size-11" onClick={() => {
+          engine.setActivity("choosing")
+          // The picker gives no "cancelled" event; the window regaining focus means it closed.
+          window.addEventListener("focus", () => setTimeout(() => engine.setActivity(null), 300), { once: true })
+          fileRef.current?.click()
+        }} aria-label="Attach files" title={connected ? "Attach files" : "Files send once connected"}>
         <PaperclipIcon />
       </Button>
       <input ref={fileRef} type="file" multiple hidden onChange={(e) => (sendFiles(e.target.files), (e.target.value = ""))} />
@@ -53,7 +60,11 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
         id={id}
         rows={1}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value)
+          engine.setActivity(e.target.value.trim() ? "typing" : null)
+        }}
+        onBlur={() => engine.setActivity(null)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
@@ -94,14 +105,19 @@ export function DropZone({ engine, children, className }: { engine: ShareHatSess
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault()
           setOver(true)
+          engine.setActivity("dragging")
         }
       }}
       onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setOver(false)
+        if (e.currentTarget === e.target) {
+          setOver(false)
+          engine.setActivity(null)
+        }
       }}
       onDrop={(e) => {
         e.preventDefault()
         setOver(false)
+        engine.setActivity(null)
         for (const f of Array.from(e.dataTransfer.files)) {
           const err = engine.sendFile(f)
           if (err) toast(err)

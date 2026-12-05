@@ -7,6 +7,7 @@ import {
   MenuIcon,
   MessageSquareIcon,
   PanelLeftIcon,
+  EyeIcon,
   PuzzleIcon,
   RefreshCwIcon,
   ShieldIcon,
@@ -16,6 +17,8 @@ import { motion } from "motion/react"
 import { Avatar } from "@/components/sharehat/Avatar"
 import { myProfile } from "@/lib/identity"
 import { Shape } from "@/components/sharehat/Shapes"
+import { Switch } from "@/components/ui/switch"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -28,7 +31,7 @@ import { Composer, DropZone } from "@/components/sharehat/Composer"
 import { EndSessionDialog, HowItWorksDialog } from "@/components/sharehat/Dialogs"
 import { EndedPanel, FailedPanel, JoiningPanel, LinkErrorPanel, OfflinePanel, PairingPanel, formatCode, shareInvite } from "@/components/sharehat/Panels"
 import { useShareHatSession } from "@/session/useSession"
-import type { SessionState, ShareHatSession } from "@/session/engine"
+import type { FileItem, SessionState, ShareHatSession } from "@/session/engine"
 import { isTouchDevice } from "@/lib/device"
 import { cn } from "@/lib/utils"
 import { SERVER_URL } from "@/lib/config"
@@ -213,6 +216,19 @@ function Content(props: {
 
   const connected = state.status === "connected"
   const files = state.items.filter((i) => i.kind === "file").length
+  const [privacyOpen, setPrivacyOpen] = useState(false)
+  const incoming = state.items.find((i): i is FileItem => i.kind === "file" && i.dir === "in" && i.state === "receiving")
+  const live = incoming
+    ? `sending ${incoming.name} · ${incoming.size ? Math.min(100, Math.round((incoming.bytes / incoming.size) * 100)) : 0}%`
+    : state.peerActivity === "typing"
+      ? "typing…"
+      : state.peerActivity === "choosing"
+        ? "choosing a file…"
+        : state.peerActivity === "dragging"
+          ? "dropping files…"
+          : state.peerAway
+            ? "away"
+            : ""
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pt-5 pb-4 md:px-7">
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
@@ -220,8 +236,12 @@ function Content(props: {
           {state.everConnected && state.peerProfile && <Avatar profile={state.peerProfile} size={44} className={cn(!connected && "opacity-50 grayscale")} />}
           <div className="min-w-0">
           <h1 className="truncate text-2xl font-semibold tracking-tight md:text-[28px]">{state.everConnected ? state.peerProfile?.name ?? "Other device" : "Not connected yet"}</h1>
-          <p className="truncate text-sm text-muted-foreground">
-            {connected ? `${state.peerName ? `${state.peerName} · ` : ""}${state.route === "relay" ? "via relay · encrypted" : "direct · encrypted"}` : state.everConnected ? `${state.peerName ? `${state.peerName} · ` : ""}not connected` : (
+          <p className="truncate text-sm text-muted-foreground" aria-live="polite">
+            {connected && live ? (
+              <motion.span key={incoming ? "sending" : live} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="font-medium text-lavender-foreground">
+                {live}
+              </motion.span>
+            ) : connected ? `${state.peerName ? `${state.peerName} · ` : ""}${state.route === "relay" ? "via relay · encrypted" : "direct · encrypted"}` : state.everConnected ? `${state.peerName ? `${state.peerName} · ` : ""}not connected` : (
               <>
                 Not connected.{" "}
                 <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={props.onGoConnect}>
@@ -232,6 +252,10 @@ function Content(props: {
           </p>
           </div>
         </div>
+        <div className="flex items-center gap-2">
+        <Button variant="secondary" size="icon" className="pointer-coarse:size-11" onClick={() => setPrivacyOpen(true)} aria-label="Activity and read receipts">
+          <EyeIcon />
+        </Button>
         <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)} className="max-lg:hidden">
           <TabsList aria-label="Show">
             <TabsTrigger value="all">All</TabsTrigger>
@@ -239,11 +263,15 @@ function Content(props: {
             <TabsTrigger value="files">Files{files ? ` · ${files}` : ""}</TabsTrigger>
           </TabsList>
         </Tabs>
+        </div>
+        <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} state={state} engine={engine} />
       </div>
       <section className="min-h-0 flex-1 overflow-y-auto border-t pt-5" aria-label="Messages and files">
         <Conversation
           me={myProfile()}
           peer={state.peerProfile}
+          activity={connected ? state.peerActivity : null}
+          receipts={state.prefs.receipts}
           items={state.items}
           engine={engine}
           filter={filter}
@@ -371,5 +399,36 @@ function ReconnectBar({ state, engine }: { state: SessionState; engine: ShareHat
         <RefreshCwIcon className={cn(trying && "animate-spin")} /> {trying ? "Reconnecting" : "Reconnect"}
       </Button>
     </motion.div>
+  )
+}
+
+/** Two switches, like WhatsApp: share live activity; send and see read receipts (both ways). */
+function PrivacyDialog({ open, onOpenChange, state, engine }: { open: boolean; onOpenChange: (o: boolean) => void; state: SessionState; engine: ShareHatSession }) {
+  const row = "flex items-start justify-between gap-4 rounded-2xl bg-muted p-4"
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Activity and read receipts</DialogTitle>
+          <DialogDescription>Only the activity is shared, never what you type.</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3">
+          <label className={row}>
+            <span>
+              <span className="block font-medium">Show my activity</span>
+              <span className="block text-sm text-muted-foreground">Typing, choosing or dropping files, away, copied and saved.</span>
+            </span>
+            <Switch checked={state.prefs.activity} onCheckedChange={(v) => engine.setPrefs({ activity: v })} aria-label="Show my activity" />
+          </label>
+          <label className={row}>
+            <span>
+              <span className="block font-medium">Read receipts</span>
+              <span className="block text-sm text-muted-foreground">Turn off and you won’t send or see “seen” ticks.</span>
+            </span>
+            <Switch checked={state.prefs.receipts} onCheckedChange={(v) => engine.setPrefs({ receipts: v })} aria-label="Read receipts" />
+          </label>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

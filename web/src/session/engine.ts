@@ -21,6 +21,8 @@ const CONNECT_TIMEOUT_MS = 30_000
 const HEARTBEAT_MS = 3_000
 const HEARTBEAT_DEAD_MS = 10_000
 const PROBE_MS = 4_000
+const ACTIVITY_REFRESH_MS = 3_000
+const ACTIVITY_EXPIRE_MS = 6_000
 const PROGRESS_EMIT_MS = 120
 
 export type Status =
@@ -44,6 +46,11 @@ export interface TextItem {
   ts: number
   state: "queued" | "delivered" | "received"
   copied?: boolean
+  /** The sender's id for an incoming message (used for seen/copied receipts). */
+  rid?: string
+  /** Outgoing: the other side has seen it / copied it. */
+  seen?: boolean
+  peerCopied?: boolean
 }
 export interface FileItem {
   kind: "file"
@@ -58,6 +65,8 @@ export interface FileItem {
   bytesPerSec: number
   url?: string
   saved?: boolean
+  seen?: boolean
+  peerSaved?: boolean
 }
 export interface SystemItem {
   kind: "system"
@@ -67,6 +76,12 @@ export interface SystemItem {
   text: string
 }
 export type TimelineItem = TextItem | FileItem | SystemItem
+export type Activity = "typing" | "choosing" | "dragging"
+/** Privacy: share typing/activity/away/copied/saved; send and show read receipts. */
+export interface Prefs {
+  activity: boolean
+  receipts: boolean
+}
 
 export interface SessionState {
   status: Status
@@ -79,6 +94,10 @@ export interface SessionState {
   peerProfile: Profile | null
   /** We have been connected to someone in this room (keep the chat on screen if it drops). */
   everConnected: boolean
+  /** What the other person is doing right now, Telegram-style. */
+  peerActivity: Activity | null
+  peerAway: boolean
+  prefs: Prefs
   items: TimelineItem[]
   joinError: { code: string; reason: JoinErrorReason } | null
   endReason: EndReason | null
@@ -129,6 +148,11 @@ export class ShareHatSession {
   private pendingIce: RTCIceCandidateInit[] = []
   private listeners = new Set<Listener>()
   private token = ""
+  private myActivity: Activity | null = null
+  private activitySentAt = 0
+  private meAway = false
+  private seenSent = new Set<string>()
+  private activityTimer: ReturnType<typeof setTimeout> | null = null
   private restoring = false
   private heartbeat: ReturnType<typeof setInterval> | null = null
   private lastSeen = 0
@@ -151,6 +175,9 @@ export class ShareHatSession {
     peerName: null,
     peerProfile: null,
     everConnected: false,
+    peerActivity: null,
+    peerAway: false,
+    prefs: loadPrefs(),
     items: [],
     joinError: null,
     endReason: null,
@@ -341,7 +368,9 @@ export class ShareHatSession {
     // Phones pause tabs in the background; reconnect as soon as the page is visible again.
     if (typeof document !== "undefined") {
       this.onVisible = () => {
-        if (document.visibilityState === "visible" && this.state.everConnected && this.state.status !== "connected") this.reconnect()
+        const visible = document.visibilityState === "visible"
+        this.setAway(!visible)
+        if (visible && this.state.everConnected && this.state.status !== "connected") this.reconnect()
       }
       document.addEventListener("visibilitychange", this.onVisible)
     }
@@ -432,7 +461,8 @@ export class ShareHatSession {
     if (this.state.status === "connected" || this.state.status === "connecting") {
       this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "leave", text: `${name} lost connection` })
     }
-    this.set({ status: "waiting", route: null, peerLeft: name })
+    this.setPeerActivity(null)
+    this.set({ status: "waiting", route: null, peerLeft: name, peerAway: false })
   }
 
   endSession() {
@@ -500,10 +530,69 @@ export class ShareHatSession {
   }
 
   markSaved(id: string) {
+    const it = this.state.items.find((i) => i.id === id)
     this.updateItem<FileItem>(id, { saved: true })
+    if (it?.kind === "file" && it.dir === "in" && !it.saved) this.signal({ type: "saved", id })
   }
   markCopied(id: string) {
+    const it = this.state.items.find((i) => i.id === id)
     this.updateItem<TextItem>(id, { copied: true })
+    if (it?.kind === "text" && it.dir === "in" && it.rid) this.signal({ type: "copied", id: it.rid })
+  }
+
+  // ── Live activity (typing, choosing a file, dropping files), away, receipts ──
+  /** Tell the other side what we're doing. Sent on change, and refreshed every few seconds while it lasts. */
+  setActivity(kind: Activity | null) {
+    const now = Date.now()
+    if (kind === this.myActivity && (kind === null || now - this.activitySentAt < ACTIVITY_REFRESH_MS)) return
+    this.myActivity = kind
+    this.activitySentAt = now
+    this.signal({ type: "activity", kind })
+  }
+  setAway(away: boolean) {
+    if (away === this.meAway) return
+    this.meAway = away
+    if (away) this.setActivity(null)
+    this.signal({ type: "presence", away })
+  }
+  /** Incoming items that are actually on screen. */
+  markSeen(ids: string[]) {
+    const fresh = ids.filter((id) => !this.seenSent.has(id))
+    if (!fresh.length) return
+    fresh.forEach((id) => this.seenSent.add(id))
+    if (!this.state.prefs.receipts || document.visibilityState !== "visible") return
+    const rids = fresh
+      .map((id) => this.state.items.find((i) => i.id === id))
+      .map((i) => (i?.kind === "text" ? i.rid : i?.kind === "file" ? i.id : undefined))
+      .filter((x): x is string => !!x)
+    if (rids.length) this.send({ type: "seen", ids: rids })
+  }
+  setPrefs(patch: Partial<Prefs>) {
+    const prefs = { ...this.state.prefs, ...patch }
+    savePrefs(prefs)
+    this.set({ prefs })
+    if (!prefs.activity) {
+      this.send({ type: "activity", kind: null })
+      this.myActivity = null
+    }
+  }
+  /** Activity-type messages respect the "share activity" setting. */
+  private signal(msg: Record<string, unknown>) {
+    if (!this.state.prefs.activity && msg.type !== "seen") return
+    this.send(msg)
+  }
+  private send(msg: Record<string, unknown>) {
+    if (this.dc?.readyState !== "open") return
+    try {
+      this.dc.send(JSON.stringify(msg))
+    } catch {
+      /* closed */
+    }
+  }
+  private setPeerActivity(a: Activity | null) {
+    if (this.activityTimer) clearTimeout(this.activityTimer)
+    this.activityTimer = a ? setTimeout(() => this.set({ peerActivity: null }), ACTIVITY_EXPIRE_MS) : null
+    if (this.state.peerActivity !== a) this.set({ peerActivity: a })
   }
 
   inviteUrl(origin?: string) {
@@ -576,7 +665,9 @@ export class ShareHatSession {
     dc.onopen = () => {
       if (dc !== this.dc) return
       this.clearWatchdog()
-      this.set({ status: "connected", everConnected: true, peerLeft: null })
+      this.set({ status: "connected", everConnected: true, peerLeft: null, peerAway: false })
+      this.myActivity = null
+      if (this.meAway) this.signal({ type: "presence", away: true })
       this.startHeartbeat()
       dc.send(JSON.stringify({ type: "hello", device: describeThisDevice(), profile: myProfile() }))
       // Flush messages typed before the channel opened.
@@ -676,6 +767,30 @@ export class ShareHatSession {
         return
       }
       if (msg.type === "pong") return
+      if (msg.type === "activity") {
+        const k = msg.kind
+        this.setPeerActivity(k === "typing" || k === "choosing" || k === "dragging" ? k : null)
+        return
+      }
+      if (msg.type === "presence") {
+        this.set({ peerAway: !!msg.away })
+        if (msg.away) this.setPeerActivity(null)
+        return
+      }
+      if (msg.type === "seen" && Array.isArray(msg.ids)) {
+        if (!this.state.prefs.receipts) return
+        const ids = new Set(msg.ids.filter((x: unknown) => typeof x === "string").slice(0, 200))
+        if (ids.size) this.set({ items: this.state.items.map((i) => (i.kind !== "system" && i.dir === "out" && ids.has(i.id) && !i.seen ? { ...i, seen: true } : i)) as TimelineItem[] })
+        return
+      }
+      if (msg.type === "copied" && typeof msg.id === "string") {
+        this.updateItem<TextItem>(msg.id, { peerCopied: true })
+        return
+      }
+      if (msg.type === "saved" && typeof msg.id === "string") {
+        this.updateItem<FileItem>(msg.id, { peerSaved: true })
+        return
+      }
       if (msg.type === "hello" && typeof msg.device === "string") {
         const name = msg.device.slice(0, 60)
         const profile = sanitizeProfile(msg.profile) ?? profileFromString(name)
@@ -683,7 +798,8 @@ export class ShareHatSession {
         this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "join", text: `${profile.name} joined` })
         this.opts.onPeerJoined?.(name)
       } else if (msg.type === "text" && typeof msg.text === "string") {
-        const item: TextItem = { kind: "text", id: uid(), dir: "in", text: msg.text, ts: Date.now(), state: "received" }
+        const item: TextItem = { kind: "text", id: uid(), rid: typeof msg.id === "string" ? msg.id.slice(0, 40) : undefined, dir: "in", text: msg.text, ts: Date.now(), state: "received" }
+        this.setPeerActivity(null)
         this.push(item)
         this.opts.onTextReceived?.(msg.text, item)
       } else if (msg.type === "file-start") {
@@ -888,6 +1004,25 @@ function loadSeat(): Seat | null {
 function clearSeat() {
   try {
     sessionStorage.removeItem(SEAT_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+// ── Privacy preferences, kept on this device ──────────────────────────────────
+const PREFS_KEY = "sharehat.prefs"
+function loadPrefs(): Prefs {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) || "null")
+    if (p && typeof p === "object") return { activity: p.activity !== false, receipts: p.receipts !== false }
+  } catch {
+    /* ignore */
+  }
+  return { activity: true, receipts: true }
+}
+function savePrefs(p: Prefs) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(p))
   } catch {
     /* ignore */
   }
