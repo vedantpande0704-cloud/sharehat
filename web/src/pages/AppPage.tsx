@@ -114,7 +114,7 @@ export default function AppPage() {
           {/* Top bar */}
           <header className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 lg:m-4 lg:mx-7 lg:mb-0 lg:h-12 lg:rounded-2xl lg:border lg:px-4 lg:py-0 lg:pr-2">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Link to="/" className="lg:hidden" aria-label="ShareHat home">
+              <Link to="/about" className="lg:hidden" aria-label="About ShareHat">
                 <LogoMark className="size-7" />
               </Link>
               <span className="hidden lg:inline">Session</span>
@@ -318,7 +318,7 @@ function Sidebar({ state, engine, nav, canEnd, onEnd, onHow, onCollapse }: { sta
   return (
     <div className="flex h-full w-full flex-col gap-1 px-3.5 py-5">
       <div className="flex items-center justify-between px-1.5 pb-5">
-        <Link to="/" aria-label="ShareHat home">
+        <Link to="/about" aria-label="About ShareHat">
           <Logo />
         </Link>
         <Button variant="ghost" size="icon-sm" onClick={onCollapse} aria-label="Collapse sidebar" className="max-lg:hidden">

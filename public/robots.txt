@@ -1,3 +1,14 @@
 User-agent: *
 Allow: /
-Sitemap: https://clipboard.e204.store/sitemap.xml
+
+# AI answer engines are welcome to read and cite the public pages.
+User-agent: GPTBot
+Allow: /
+User-agent: ClaudeBot
+Allow: /
+User-agent: PerplexityBot
+Allow: /
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://sharehat.e204.store/sitemap.xml

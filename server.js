@@ -408,6 +408,11 @@ io.on('connection', (socket) => {
   });
 });
 
+// ── LANDING PAGE (prerendered HTML for search and answer engines) ───────────
+app.get(['/about', '/about/'], (req, res, next) => {
+  res.sendFile(path.join(WEB_DIST, 'about.html'), (err) => err && next());
+});
+
 // ── SPA FALLBACK ──────────────────────────────────────────────────────────────
 // Client-side routes (/app, /privacy, …) all load the React app.
 app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res, next) => {

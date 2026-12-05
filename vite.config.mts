@@ -10,7 +10,10 @@ export default defineConfig({
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'web/src') } },
   // Static files (logo, PWA manifest, extension ZIP) live in /public and are served by Express.
   publicDir: false,
-  build: { outDir: '../dist/web', emptyOutDir: true },
+  // The /about prerender runs in Node; bundle GSAP so its plugin files load there.
+  ssr: { noExternal: ['gsap', '@gsap/react'] },
+  // Icons as real files (cached once) instead of inlined copies in every page.
+  build: { outDir: '../dist/web', emptyOutDir: true, assetsInlineLimit: 0 },
   server: {
     proxy: {
       '/socket.io': { target: 'http://localhost:3000', ws: true },
