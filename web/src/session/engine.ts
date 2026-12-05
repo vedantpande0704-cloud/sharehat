@@ -46,6 +46,8 @@ export interface TextItem {
   ts: number
   state: "queued" | "delivered" | "received"
   copied?: boolean
+  /** The sender confirmed this is a one-time code: shown as an OTP card on both sides. */
+  otp?: boolean
   /** The sender's id for an incoming message (used for seen/copied receipts). */
   rid?: string
   /** Outgoing: the other side has seen it / copied it. */
@@ -75,7 +77,24 @@ export interface SystemItem {
   tone: "join" | "leave" | "info"
   text: string
 }
-export type TimelineItem = TextItem | FileItem | SystemItem
+/**
+ * A one-time secret (password, PIN). Incoming: sealed until revealed, then wiped after `ttl` seconds.
+ * Outgoing: we never keep the text; we only track whether they opened it.
+ */
+export interface SecretItem {
+  kind: "secret"
+  id: string
+  dir: "in" | "out"
+  ts: number
+  ttl: 30 | 60
+  state: "sealed" | "open" | "gone"
+  text?: string
+  openedAt?: number
+  /** Incoming: the sender's id, for opened/gone notices. */
+  rid?: string
+  seen?: boolean
+}
+export type TimelineItem = TextItem | FileItem | SystemItem | SecretItem
 export type Activity = "typing" | "choosing" | "dragging"
 export interface Draft {
   id: string
@@ -487,13 +506,14 @@ export class ShareHatSession {
     this.socket?.emit("create-room")
   }
 
-  sendText(raw: string) {
+  sendText(raw: string, opts?: { otp?: boolean }) {
     const text = raw.trim()
     if (!text) return
     const open = this.dc?.readyState === "open"
-    const item: TextItem = { kind: "text", id: uid(), dir: "out", text, ts: Date.now(), state: open ? "delivered" : "queued" }
+    const otp = !!opts?.otp && isOtp(text)
+    const item: TextItem = { kind: "text", id: uid(), dir: "out", text: otp ? otpDigits(text) : text, ts: Date.now(), state: open ? "delivered" : "queued", otp: otp || undefined }
     this.push(item)
-    if (open) this.dc!.send(JSON.stringify({ type: "text", id: item.id, text }))
+    if (open) this.dc!.send(JSON.stringify({ type: "text", id: item.id, text: item.text, otp: otp || undefined }))
   }
 
   /** Returns an error message for the UI, or null when accepted. */
@@ -516,6 +536,31 @@ export class ShareHatSession {
     this.sendQueue.push(t)
     this.pumpQueue()
     return null
+  }
+
+  /** Send a one-time secret that disappears `ttl` seconds after the other person opens it. */
+  sendSecret(raw: string, ttl: 30 | 60): string | null {
+    const text = raw.trim()
+    if (!text) return null
+    if (this.dc?.readyState !== "open") return "Secrets send only while connected, so they’re never stored."
+    const id = uid()
+    this.push({ kind: "secret", id, dir: "out", ts: Date.now(), ttl, state: "sealed" })
+    this.send({ type: "secret", id, text: text.slice(0, 2000), ttl })
+    return null
+  }
+  /** Reveal an incoming secret; it wipes itself when the timer ends. */
+  revealSecret(id: string) {
+    const it = this.state.items.find((i): i is SecretItem => i.kind === "secret" && i.id === id)
+    if (!it || it.dir !== "in" || it.state !== "sealed") return
+    this.updateItem<SecretItem>(id, { state: "open", openedAt: Date.now() })
+    if (it.rid) this.send({ type: "secret-opened", id: it.rid })
+    setTimeout(() => this.expireSecret(id), it.ttl * 1000)
+  }
+  private expireSecret(id: string) {
+    const it = this.state.items.find((i): i is SecretItem => i.kind === "secret" && i.id === id)
+    if (!it || it.state === "gone") return
+    this.updateItem<SecretItem>(id, { state: "gone", text: undefined })
+    if (it.rid) this.send({ type: "secret-gone", id: it.rid })
   }
 
   /** Attach files to the message box. Returns an error for any file that can't be sent. */
@@ -714,7 +759,7 @@ export class ShareHatSession {
       dc.send(JSON.stringify({ type: "hello", device: describeThisDevice(), profile: myProfile() }))
       // Flush messages typed before the channel opened.
       const queued = this.state.items.filter((i): i is TextItem => i.kind === "text" && i.state === "queued")
-      for (const q of queued) dc.send(JSON.stringify({ type: "text", id: q.id, text: q.text }))
+      for (const q of queued) dc.send(JSON.stringify({ type: "text", id: q.id, text: q.text, otp: q.otp || undefined }))
       if (queued.length) {
         const ids = new Set(queued.map((q) => q.id))
         this.set({ items: this.state.items.map((i) => (ids.has(i.id) ? { ...i, state: "delivered" } : i)) as TimelineItem[] })
@@ -825,6 +870,17 @@ export class ShareHatSession {
         if (ids.size) this.set({ items: this.state.items.map((i) => (i.kind !== "system" && i.dir === "out" && ids.has(i.id) && !i.seen ? { ...i, seen: true } : i)) as TimelineItem[] })
         return
       }
+      if (msg.type === "secret" && typeof msg.text === "string") {
+        const ttl = msg.ttl === 60 ? 60 : 30
+        this.push({ kind: "secret", id: uid(), rid: typeof msg.id === "string" ? msg.id.slice(0, 40) : undefined, dir: "in", ts: Date.now(), ttl, state: "sealed", text: msg.text.slice(0, 2000) })
+        this.setPeerActivity(null)
+        return
+      }
+      if ((msg.type === "secret-opened" || msg.type === "secret-gone") && typeof msg.id === "string") {
+        const it = this.state.items.find((i) => i.kind === "secret" && i.id === msg.id)
+        if (it?.kind === "secret" && it.dir === "out") this.updateItem<SecretItem>(msg.id, msg.type === "secret-opened" ? { state: "open", openedAt: Date.now() } : { state: "gone" })
+        return
+      }
       if (msg.type === "copied" && typeof msg.id === "string") {
         this.updateItem<TextItem>(msg.id, { peerCopied: true })
         return
@@ -840,7 +896,7 @@ export class ShareHatSession {
         this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "join", text: `${profile.name} joined` })
         this.opts.onPeerJoined?.(name)
       } else if (msg.type === "text" && typeof msg.text === "string") {
-        const item: TextItem = { kind: "text", id: uid(), rid: typeof msg.id === "string" ? msg.id.slice(0, 40) : undefined, dir: "in", text: msg.text, ts: Date.now(), state: "received" }
+        const item: TextItem = { kind: "text", id: uid(), rid: typeof msg.id === "string" ? msg.id.slice(0, 40) : undefined, dir: "in", text: msg.text, ts: Date.now(), state: "received", otp: msg.otp === true && isOtp(msg.text) ? true : undefined }
         this.setPeerActivity(null)
         this.push(item)
         this.opts.onTextReceived?.(msg.text, item)
@@ -1068,4 +1124,13 @@ function savePrefs(p: Prefs) {
   } catch {
     /* ignore */
   }
+}
+
+// ── One-time codes ────────────────────────────────────────────────────────────
+/** 4–8 digits, optionally split by spaces or dashes ("482913", "482 913", "48-29"). */
+export function isOtp(text: string) {
+  return /^\s*\d(?:[\s-]?\d){3,7}\s*$/.test(text)
+}
+export function otpDigits(text: string) {
+  return text.replace(/\D/g, "")
 }

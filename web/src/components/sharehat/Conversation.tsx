@@ -4,7 +4,9 @@ import { ArrowDownIcon, CheckCheckIcon, CheckIcon, CopyIcon, DownloadIcon, Rotat
 import { FileTypeIcon } from "./FileTypeIcon"
 import { Avatar } from "./Avatar"
 import { Shape } from "./Shapes"
-import type { Activity } from "@/session/engine"
+import type { Activity, SecretItem } from "@/session/engine"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
+import { EyeIcon, KeyRoundIcon, ShieldCheckIcon } from "lucide-react"
 import type { Profile } from "@/lib/identity"
 import { fileKind } from "@/lib/fileTypes"
 import { Button } from "@/components/ui/button"
@@ -56,7 +58,7 @@ export function Conversation({ items, engine, filter = "all", empty, dense, me, 
     if (incoming.length) {
       buzz()
       const last = incoming[incoming.length - 1]
-      setAnnounce(last.kind === "text" ? `New message: ${last.text}` : last.kind === "file" ? `Receiving file: ${last.name}` : "")
+      setAnnounce(last.kind === "text" ? `New message: ${last.text}` : last.kind === "file" ? `Receiving file: ${last.name}` : last.kind === "secret" ? "New secret. Reveal it when no one is around." : "")
     }
     if (atBottom || mine) {
       requestAnimationFrame(() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" }))
@@ -97,7 +99,7 @@ export function Conversation({ items, engine, filter = "all", empty, dense, me, 
           <ol className={cn("flex flex-col", dense ? "gap-2.5" : "gap-3")} aria-label="Conversation">
             <AnimatePresence initial={false}>
               {shown.map((it, i) => {
-                const body = it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} /> : <FileCard item={it} engine={engine} dense={dense} />
+                const body = it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} /> : it.kind === "secret" ? <SecretBubble item={it} engine={engine} peerName={peer?.name} /> : <FileCard item={it} engine={engine} dense={dense} />
                 if (it.kind === "system" || !me) return <Row key={it.id} item={it}>{body}</Row>
                 const prev = shown[i - 1]
                 const next = shown[i + 1]
@@ -198,6 +200,49 @@ function Ticks({ state, seen }: { state: TextItem["state"]; seen?: boolean }) {
 }
 
 function TextBubble({ item, engine, dense }: { item: TextItem; engine: ShareHatSession; dense?: boolean }) {
+  if (item.otp) return <OtpCard item={item} engine={engine} />
+  return <PlainBubble item={item} engine={engine} dense={dense} />
+}
+
+/** A confirmed one-time code: big digit tiles and a one-tap Copy. */
+function OtpCard({ item, engine }: { item: TextItem; engine: ShareHatSession }) {
+  const out = item.dir === "out"
+  const digits = item.text.split("")
+  const copy = async () => {
+    if (await copyText(item.text)) {
+      engine.markCopied(item.id)
+      buzz(12)
+    }
+  }
+  return (
+    <div className={cn("flex w-fit max-w-full flex-col gap-3 rounded-[20px] p-3.5", out ? "self-end rounded-br-md bg-[#111] text-white" : "self-start rounded-bl-md bg-sky text-sky-foreground")}>
+      <span className="flex items-center gap-1.5 text-xs font-semibold">
+        <ShieldCheckIcon className="size-3.5" /> One-time code
+      </span>
+      <span className="tabular flex flex-wrap gap-1.5" aria-label={`Code ${digits.join(" ")}`}>
+        {digits.map((d, i) => (
+          <span key={i} aria-hidden className={cn("flex h-11 w-9 items-center justify-center rounded-xl text-2xl font-semibold", out ? "bg-white/10" : "bg-white text-foreground", digits.length === 6 && i === 3 && "ml-1.5")}>
+            {d}
+          </span>
+        ))}
+      </span>
+      <div className="flex items-center gap-2">
+        {!out && (
+          <Button size="sm" className="h-9 pointer-coarse:h-11" onClick={copy} aria-label={item.copied ? "Copied. Copy code again" : "Copy code"}>
+            {item.copied ? <CheckIcon className="text-[#7CE0A3]" /> : <CopyIcon />} {item.copied ? "Copied" : "Copy code"}
+          </Button>
+        )}
+        <span className={cn("tabular ml-auto inline-flex items-center gap-1 text-[11px]", out ? "text-white/70" : "opacity-80")}>
+          {time(item.ts)}
+          {out && <Ticks state={item.state} seen={item.seen} />}
+        </span>
+      </div>
+      <AnimatePresence>{out && item.peerCopied && <PeerTag icon={<CopyIcon className="size-3" />} label="Copied" />}</AnimatePresence>
+    </div>
+  )
+}
+
+function PlainBubble({ item, engine, dense }: { item: TextItem; engine: ShareHatSession; dense?: boolean }) {
   const out = item.dir === "out"
   const queued = item.state === "queued"
   const [flash, setFlash] = useState(false)
@@ -403,5 +448,112 @@ function ActivityBubble({ activity, peer }: { activity: Activity; peer: Profile 
         {activity !== "typing" && <span className="text-xs text-muted-foreground">{ACTIVITY_LABEL[activity]}</span>}
       </div>
     </motion.div>
+  )
+}
+
+/** Seconds left on an open secret, ticking. */
+function useSecondsLeft(openedAt: number | undefined, ttl: number) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!openedAt) return
+    const t = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(t)
+  }, [openedAt])
+  return openedAt ? Math.max(0, Math.ceil(ttl - (now - openedAt) / 1000)) : ttl
+}
+const ttlLabel = (s: number) => (s === 60 ? "1 min" : `${s} s`)
+
+/**
+ * One-time secret. Theirs: sealed → warning → revealed with Copy and a countdown → gone.
+ * Yours: never shows the text again; shows whether they've opened it and the time left.
+ */
+function SecretBubble({ item, engine, peerName }: { item: SecretItem; engine: ShareHatSession; peerName?: string }) {
+  const out = item.dir === "out"
+  const left = useSecondsLeft(item.state === "open" ? item.openedAt : undefined, item.ttl)
+  const [ask, setAsk] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const pct = item.state === "open" ? (left / item.ttl) * 100 : 100
+  const copy = async () => {
+    if (item.text && (await copyText(item.text))) {
+      setCopied(true)
+      buzz(12)
+    }
+  }
+  // Best effort: clear the clipboard when a copied secret disappears.
+  useEffect(() => {
+    if (item.state === "gone" && copied) navigator.clipboard?.writeText("").catch(() => {})
+  }, [item.state, copied])
+
+  if (item.state === "gone") {
+    return (
+      <div className={cn("flex w-fit items-center gap-2 rounded-[20px] border border-dashed px-3.5 py-2.5 text-sm text-muted-foreground", out ? "self-end rounded-br-md" : "self-start rounded-bl-md")}>
+        <Shape shape="gem" size={14} /> Secret disappeared
+      </div>
+    )
+  }
+
+  if (out) {
+    return (
+      <div className="flex w-full max-w-[300px] flex-col gap-2 self-end rounded-[20px] rounded-br-md bg-[#111] p-3.5 text-white">
+        <span className="flex items-center gap-2 text-sm font-semibold">
+          <KeyRoundIcon className="size-4" /> Secret sent
+        </span>
+        <span className="tabular text-lg tracking-[0.3em]" aria-label="Hidden">••••••••</span>
+        <span className="text-xs text-white/70" aria-live="polite">
+          {item.state === "open" ? `Opened · disappears in ${left} s` : `Not opened yet · disappears ${ttlLabel(item.ttl)} after they open it`}
+        </span>
+        {item.state === "open" && (
+          <span className="h-1 overflow-hidden rounded-full bg-white/15" aria-hidden>
+            <span className="block h-full rounded-full bg-white transition-[width] duration-300 ease-linear" style={{ width: `${pct}%` }} />
+          </span>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex w-full max-w-[320px] flex-col gap-3 self-start rounded-[20px] rounded-bl-md bg-lavender p-3.5 text-lavender-foreground">
+      <span className="flex items-center gap-2 text-sm font-semibold">
+        <KeyRoundIcon className="size-4" /> {item.state === "open" ? "Secret" : `Secret from ${peerName ?? "them"}`}
+      </span>
+      {item.state === "sealed" ? (
+        <>
+          <span className="tabular text-lg tracking-[0.3em]" aria-label="Hidden">••••••••</span>
+          <span className="text-xs opacity-80">Disappears {ttlLabel(item.ttl)} after you open it.</span>
+          <Button size="sm" className="h-9 w-fit pointer-coarse:h-11" onClick={() => setAsk(true)}>
+            <EyeIcon /> Reveal
+          </Button>
+          <AlertDialog open={ask} onOpenChange={setAsk}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Make sure no one is around you</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This secret shows once and disappears {ttlLabel(item.ttl)} after you open it. Check that no one can see your screen.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Not now</AlertDialogCancel>
+                <AlertDialogAction onClick={() => engine.revealSecret(item.id)}>Reveal now</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </>
+      ) : (
+        <>
+          <code className="rounded-xl bg-white px-3 py-2.5 font-mono text-[15px] break-all text-foreground select-all">{item.text}</code>
+          <div className="flex items-center gap-3">
+            <Button size="sm" variant="white" className="h-9 text-foreground pointer-coarse:h-11" onClick={copy}>
+              {copied ? <CheckIcon className="text-mint-strong" /> : <CopyIcon />} {copied ? "Copied" : "Copy"}
+            </Button>
+            <span className="tabular ml-auto text-sm font-semibold" aria-live="off">
+              {left} s
+            </span>
+          </div>
+          <span className="h-1.5 overflow-hidden rounded-full bg-white/70" role="progressbar" aria-label="Time before the secret disappears" aria-valuemin={0} aria-valuemax={item.ttl} aria-valuenow={left}>
+            <span className={cn("block h-full rounded-full transition-[width] duration-300 ease-linear", left <= 5 ? "bg-rose-foreground" : "bg-lavender-foreground")} style={{ width: `${pct}%` }} />
+          </span>
+        </>
+      )}
+    </div>
   )
 }

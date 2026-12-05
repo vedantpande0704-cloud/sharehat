@@ -1,23 +1,30 @@
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { ArrowUpIcon, PaperclipIcon, XIcon } from "lucide-react"
+import { ArrowUpIcon, EyeIcon, EyeOffIcon, KeyRoundIcon, PaperclipIcon, ShieldCheckIcon, XIcon } from "lucide-react"
 import { FileTypeIcon } from "./FileTypeIcon"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { formatBytes, type ShareHatSession } from "@/session/engine"
+import { formatBytes, isOtp, type ShareHatSession } from "@/session/engine"
 import { cn } from "@/lib/utils"
 
 export function Composer({ engine, connected, compact, className }: { engine: ShareHatSession; connected: boolean; compact?: boolean; className?: string }) {
   const { drafts } = useSyncExternalStore(engine.subscribe, engine.getSnapshot)
   const [text, setText] = useState("")
+  // Secret mode: a one-time password/PIN that disappears after the other side opens it.
+  const [secret, setSecret] = useState(false)
+  const [secretText, setSecretText] = useState("")
+  const [ttl, setTtl] = useState<30 | 60>(30)
+  const [peek, setPeek] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   const id = useId()
-  const has = !!text.trim() || drafts.length > 0
+  // Clue only: if the message is just a 4–8 digit code, offer to send it as an OTP. The sender decides.
+  const looksOtp = !secret && drafts.length === 0 && isOtp(text)
+  const has = secret ? !!secretText.trim() : !!text.trim() || drafts.length > 0
   // Grow with the text, Telegram-style, up to ~5 lines.
   useLayoutEffect(() => {
     const el = area.current
-    if (!el) return
+    if (!el || el.tagName !== "TEXTAREA") return
     el.style.height = "auto"
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`
   }, [text])
@@ -28,9 +35,17 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
     if (err) toast(err)
     area.current?.focus()
   }
-  const send = () => {
+  const send = (asOtp = false) => {
     if (!has) return
-    if (text.trim()) engine.sendText(text)
+    if (secret) {
+      const err = engine.sendSecret(secretText, ttl)
+      if (err) return void toast(err)
+      setSecretText("")
+      setPeek(false)
+      setSecret(false)
+      return
+    }
+    if (text.trim()) engine.sendText(text, { otp: asOtp })
     setText("")
     engine.setActivity(null)
     const err = engine.sendDrafts()
@@ -40,14 +55,49 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
   }
   return (
     <form
-      className={cn("flex flex-col gap-1.5 rounded-[26px] bg-muted p-1.5 transition-shadow focus-within:shadow-[0_0_0_3px_rgba(17,17,17,.08)]", className)}
+      className={cn("flex flex-col gap-1.5 rounded-[26px] p-1.5 transition-[background-color,box-shadow] duration-300 focus-within:shadow-[0_0_0_3px_rgba(17,17,17,.08)]", secret ? "bg-[#111] text-white" : "bg-muted", className)}
       onSubmit={(e) => {
         e.preventDefault()
-        send()
+        send(false)
       }}
     >
       <AnimatePresence initial={false}>
-        {drafts.length > 0 && (
+        {secret && (
+          <motion.div key="secret" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="flex flex-wrap items-center gap-2 overflow-hidden px-2 pt-1.5">
+            <span className="flex items-center gap-1.5 text-xs font-semibold">
+              <KeyRoundIcon className="size-3.5" /> Secret · disappears after they open it
+            </span>
+            <div role="radiogroup" aria-label="Disappears after" className="ml-auto flex rounded-full bg-white/10 p-0.5">
+              {([30, 60] as const).map((t) => (
+                <button key={t} type="button" role="radio" aria-checked={ttl === t} onClick={() => setTtl(t)} className={cn("h-7 rounded-full px-3 text-xs font-semibold transition pointer-coarse:h-9", ttl === t ? "bg-white text-[#111]" : "text-white/70 hover:text-white")}>
+                  {t === 30 ? "30 s" : "1 min"}
+                </button>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {looksOtp && (
+          <motion.div key="otp" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden" role="status">
+            <div className="flex flex-wrap items-center gap-2 px-2 pt-1.5">
+              <span className="flex items-center gap-1.5 text-xs font-medium">
+                <ShieldCheckIcon className="size-3.5" /> Looks like a one-time code
+              </span>
+              <span className="ml-auto flex gap-1.5">
+                <Button type="button" size="sm" className="h-8 px-3 text-xs pointer-coarse:h-10" onClick={() => send(true)}>
+                  Send as OTP
+                </Button>
+                <Button type="button" size="sm" variant="white" className="h-8 px-3 text-xs pointer-coarse:h-10" onClick={() => send(false)}>
+                  Send as text
+                </Button>
+              </span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {!secret && drafts.length > 0 && (
           <motion.ul
             key="drafts"
             initial={{ height: 0, opacity: 0 }}
@@ -93,6 +143,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
         )}
       </AnimatePresence>
       <div className="flex items-end gap-2">
+        {!secret && (
         <Button
           type="button"
           variant="white"
@@ -108,10 +159,49 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
         >
           <PaperclipIcon />
         </Button>
+        )}
+        <Button
+          type="button"
+          variant={secret ? "white" : "ghost"}
+          size={compact ? "icon-sm" : "icon"}
+          className={cn("pointer-coarse:size-11", secret ? "text-[#111]" : "text-muted-foreground")}
+          onClick={() => {
+            setSecret((v) => !v)
+            setPeek(false)
+            engine.setActivity(null)
+            setTimeout(() => area.current?.focus(), 0)
+          }}
+          aria-pressed={secret}
+          aria-label={secret ? "Cancel secret" : "Send a secret (password or PIN)"}
+          title={secret ? "Cancel secret" : "Send a secret"}
+        >
+          {secret ? <XIcon /> : <KeyRoundIcon />}
+        </Button>
         <input ref={fileRef} type="file" multiple hidden onChange={(e) => (attach(e.target.files), (e.target.value = ""))} />
         <label htmlFor={id} className="sr-only">
           Message
         </label>
+        {secret ? (
+          <>
+            <input
+              ref={area as unknown as React.RefObject<HTMLInputElement>}
+              id={id}
+              type={peek ? "text" : "password"}
+              value={secretText}
+              onChange={(e) => setSecretText(e.target.value)}
+              placeholder="Password, PIN or secret"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              enterKeyHint="send"
+              className="h-10 min-w-0 flex-1 bg-transparent px-1 text-base text-white outline-none placeholder:text-white/50 md:text-sm"
+            />
+            <Button type="button" variant="ghost" size={compact ? "icon-sm" : "icon"} className="text-white/70 hover:bg-white/10 hover:text-white pointer-coarse:size-11" onClick={() => setPeek((v) => !v)} aria-pressed={peek} aria-label={peek ? "Hide secret" : "Show secret"}>
+              {peek ? <EyeOffIcon /> : <EyeIcon />}
+            </Button>
+          </>
+        ) : (
         <textarea
           ref={area}
           id={id}
@@ -125,7 +215,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
-              send()
+              send(false)
             }
           }}
           onPaste={(e) => {
@@ -139,10 +229,11 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
           autoComplete="off"
           enterKeyHint="send"
         />
+        )}
         <AnimatePresence initial={false}>
           {has && (
             <motion.span key="send" initial={{ scale: 0.4, opacity: 0, rotate: -60 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={{ scale: 0.4, opacity: 0, rotate: 60 }} transition={{ type: "spring", stiffness: 600, damping: 28 }} className="flex">
-              <Button type="submit" size={compact ? "icon-sm" : "icon"} className="pointer-coarse:size-11" aria-label={drafts.length ? `Send ${drafts.length} file${drafts.length > 1 ? "s" : ""}${text.trim() ? " and message" : ""}` : connected ? "Send" : "Queue message"}>
+              <Button type="submit" size={compact ? "icon-sm" : "icon"} variant={secret ? "white" : "default"} className={cn("pointer-coarse:size-11", secret && "text-[#111]")} aria-label={secret ? "Send secret" : drafts.length ? `Send ${drafts.length} file${drafts.length > 1 ? "s" : ""}${text.trim() ? " and message" : ""}` : connected ? "Send" : "Queue message"}>
                 <ArrowUpIcon className="size-5" strokeWidth={2.4} />
               </Button>
             </motion.span>
