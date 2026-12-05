@@ -28,7 +28,8 @@ function ping() {
 function describe(i: TimelineItem, fallback: string): { who: string; body: string } | null {
   const who = ("fromProfile" in i && i.fromProfile?.name) || fallback
   if (i.kind === "text") return { who, body: i.otp ? "Sent you a one-time code" : i.text.slice(0, 120) }
-  if (i.kind === "file") return { who, body: `Sent ${i.name}` }
+  if (i.kind === "file") return { who, body: i.name.startsWith("Voice note") ? "Sent a voice note" : `Sent ${i.name}` }
+  if (i.kind === "poll") return { who, body: `Poll: ${i.question.slice(0, 100)}` }
   if (i.kind === "secret") return { who, body: "Sent you a secret" }
   if (i.kind === "system" && /nudged you/.test(i.text)) return { who, body: "Nudged you" }
   return null

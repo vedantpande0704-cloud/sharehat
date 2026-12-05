@@ -118,7 +118,21 @@ export interface SecretItem {
   from?: string
   fromProfile?: Profile
 }
-export type TimelineItem = TextItem | FileItem | SystemItem | SecretItem
+/** A quick poll. Everyone sees the same id; votes are keyed by "me", "peer" (1-to-1) or a member id (groups). */
+export interface PollItem {
+  kind: "poll"
+  id: string
+  dir: "in" | "out"
+  ts: number
+  question: string
+  options: string[]
+  votes: Record<string, number>
+  seen?: boolean
+  seenBy?: string[]
+  from?: string
+  fromProfile?: Profile
+}
+export type TimelineItem = TextItem | FileItem | SystemItem | SecretItem | PollItem
 export type Activity = "typing" | "choosing" | "dragging"
 /** Someone else in a group room. */
 export interface Member {
@@ -736,6 +750,45 @@ export class ShareHatSession {
     return null
   }
 
+  // ── Polls ──────────────────────────────────────────────────────────────────
+  sendPoll(question: string, options: string[]): string | null {
+    const q = question.trim().slice(0, 200)
+    const opts = options.map((o) => o.trim().slice(0, 80)).filter(Boolean).slice(0, 6)
+    if (!q || opts.length < 2) return "Add a question and at least two options."
+    if (!this.isOpen()) return "Polls send once a device is connected."
+    const id = uid()
+    this.push({ kind: "poll", id, dir: "out", ts: Date.now(), question: q, options: opts, votes: {} })
+    this.send({ type: "poll", id, question: q, options: opts })
+    return null
+  }
+  /** Vote for an option (the same option again takes the vote back). */
+  vote(id: string, choice: number) {
+    const it = this.state.items.find((i) => i.id === id)
+    if (it?.kind !== "poll" || choice < 0 || choice >= it.options.length) return
+    const votes = { ...it.votes }
+    const next = votes.me === choice ? null : choice
+    if (next === null) delete votes.me
+    else votes.me = next
+    this.updateItem<PollItem>(id, { votes })
+    this.send({ type: "vote", id, choice: next })
+  }
+  private pollIn(msg: Record<string, any>, from?: string, fromProfile?: Profile) {
+    if (msg.type === "poll") {
+      if (typeof msg.id !== "string" || typeof msg.question !== "string" || !Array.isArray(msg.options)) return
+      const options = msg.options.filter((o: unknown) => typeof o === "string").map((o: string) => o.slice(0, 80)).slice(0, 6)
+      if (options.length < 2 || this.state.items.some((i) => i.id === msg.id)) return
+      this.push({ kind: "poll", id: msg.id.slice(0, 40), dir: "in", ts: Date.now(), question: msg.question.slice(0, 200), options, votes: {}, from, fromProfile })
+    } else if (msg.type === "vote" && typeof msg.id === "string") {
+      const it = this.state.items.find((i) => i.id === msg.id)
+      if (it?.kind !== "poll") return
+      const key = from ?? "peer"
+      const votes = { ...it.votes }
+      if (Number.isInteger(msg.choice) && msg.choice >= 0 && msg.choice < it.options.length) votes[key] = msg.choice
+      else delete votes[key]
+      this.updateItem<PollItem>(it.id, { votes })
+    }
+  }
+
   // ── Reactions and nudges ──────────────────────────────────────────────────
   /** React to a message or file (same emoji again removes it). */
   react(id: string, emoji: string) {
@@ -803,6 +856,16 @@ export class ShareHatSession {
     const d = this.state.drafts.find((x) => x.id === id)
     if (d?.preview) URL.revokeObjectURL(d.preview)
     this.set({ drafts: this.state.drafts.filter((x) => x.id !== id) })
+  }
+  /** Send one attached file (flicked up). */
+  sendDraft(id: string): string | null {
+    const d = this.state.drafts.find((x) => x.id === id)
+    if (!d) return null
+    if (this.state.status !== "connected") return "Files send once a device is connected. They’ll stay attached."
+    const err = this.sendFile(d.file)
+    if (d.preview) URL.revokeObjectURL(d.preview)
+    this.set({ drafts: this.state.drafts.filter((x) => x.id !== id) })
+    return err
   }
   /** Send everything attached. Returns an error if files have to wait for a connection. */
   sendDrafts(): string | null {
@@ -1126,6 +1189,7 @@ export class ShareHatSession {
         if (target) this.updateItem<TextItem | FileItem>(target.id, { peerReaction: emoji })
         return
       }
+      if (msg.type === "poll" || msg.type === "vote") return this.pollIn(msg)
       if (msg.type === "nudge") {
         if (Date.now() - this.lastNudgeIn < 2000) return
         this.lastNudgeIn = Date.now()
@@ -1555,6 +1619,9 @@ export class ShareHatSession {
         else delete reactions[from]
         return this.updateItem<TextItem | FileItem>(it.id, { reactions })
       }
+      case "poll":
+      case "vote":
+        return this.pollIn(msg, from, member()?.profile ?? undefined)
       case "nudge":
         if (Date.now() - this.lastNudgeIn < 2000) return
         this.lastNudgeIn = Date.now()

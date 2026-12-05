@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { ArrowUpIcon, EyeIcon, EyeOffIcon, FileIcon, FolderIcon, KeyRoundIcon, PaperclipIcon, ShieldCheckIcon, XIcon } from "lucide-react"
+import { ArrowUpIcon, BarChart3Icon, EyeIcon, EyeOffIcon, FileIcon, FolderIcon, KeyRoundIcon, MicIcon, PaperclipIcon, PencilLineIcon, ShieldCheckIcon, XIcon } from "lucide-react"
+import { DoodleDialog, PollDialog, RecordBar, useVoiceRecorder } from "./Extras"
 import { readDroppedFolders, zipFolder } from "@/lib/zip"
 import { FileTypeIcon } from "./FileTypeIcon"
 import { toast } from "sonner"
@@ -19,6 +20,15 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
   const fileRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<HTMLInputElement>(null)
   const [menu, setMenu] = useState(false)
+  const [doodle, setDoodle] = useState(false)
+  const [poll, setPoll] = useState(false)
+  const [flung, setFlung] = useState<string | null>(null)
+  // Voice notes and doodles go straight out when connected; otherwise they wait as attachments.
+  const sendNow = (f: File) => {
+    const err = engine.state.status === "connected" ? engine.sendFile(f) : engine.addDrafts([f])
+    if (err) toast(err)
+  }
+  const voice = useVoiceRecorder(sendNow)
   const formRef = useRef<HTMLFormElement>(null)
   useEffect(() => {
     if (!menu) return
@@ -151,9 +161,25 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
                   layout
                   initial={{ opacity: 0, scale: 0.8 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.8 }}
+                  exit={flung === d.id ? { opacity: 0, y: -240, scale: 0.85, rotate: -4, transition: { duration: 0.35, ease: [0.3, 0, 0.2, 1] } } : { opacity: 0, scale: 0.8 }}
                   transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                  className="relative flex w-56 max-w-[75vw] shrink-0 items-center gap-2.5 rounded-2xl bg-background p-2 pr-9 shadow-xs"
+                  drag={connected ? "y" : false}
+                  dragConstraints={{ top: 0, bottom: 0 }}
+                  dragElastic={{ top: 0.9, bottom: 0.05 }}
+                  dragSnapToOrigin
+                  whileDrag={{ scale: 1.04, rotate: -1.5, boxShadow: "0 14px 30px -12px rgba(17,17,17,.35)" }}
+                  onDragEnd={(_, info) => {
+                    if (info.offset.y < -70 || info.velocity.y < -550) {
+                      setFlung(d.id)
+                      requestAnimationFrame(() => {
+                        const err = engine.sendDraft(d.id)
+                        if (err) toast(err)
+                        if ("vibrate" in navigator) navigator.vibrate?.(12)
+                      })
+                    }
+                  }}
+                  aria-description={connected ? "Flick up to send just this file" : undefined}
+                  className="relative flex w-56 cursor-grab touch-pan-x active:cursor-grabbing max-w-[75vw] shrink-0 items-center gap-2.5 rounded-2xl bg-background p-2 pr-9 shadow-xs"
                 >
                   {d.preview ? (
                     <img src={d.preview} alt="" className="size-10 shrink-0 rounded-lg object-cover" />
@@ -180,6 +206,12 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
           </motion.ul>
         )}
       </AnimatePresence>
+      {!secret && drafts.length > 0 && connected && <p className="-mt-0.5 px-2 text-[11px] text-muted-foreground">Flick a file up to send just that one</p>}
+      {voice.recording ? (
+        <div className="flex items-center gap-2">
+          <RecordBar seconds={voice.seconds} level={voice.level} onCancel={voice.cancel} onSend={voice.send} compact={compact} />
+        </div>
+      ) : (
       <div className="relative flex items-end gap-2">
         <AnimatePresence>
           {menu && !secret && (
@@ -193,8 +225,10 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
               style={{ transformOrigin: "0% 100%" }}
             >
               {[
-                { label: "Files or photos", icon: <FileIcon className="size-4" />, act: () => fileRef.current?.click() },
-                { label: "A whole folder", icon: <FolderIcon className="size-4" />, act: () => folderRef.current?.click() },
+                { label: "Files or photos", icon: <FileIcon className="size-4" />, act: () => fileRef.current?.click(), picker: true },
+                { label: "A whole folder", icon: <FolderIcon className="size-4" />, act: () => folderRef.current?.click(), picker: true },
+                { label: "Doodle", icon: <PencilLineIcon className="size-4" />, act: () => setDoodle(true) },
+                { label: "Poll", icon: <BarChart3Icon className="size-4" />, act: () => (connected ? setPoll(true) : toast("Polls send once a device is connected.")) },
               ].map((o) => (
                 <button
                   key={o.label}
@@ -202,9 +236,11 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
                   role="menuitem"
                   onClick={() => {
                     setMenu(false)
-                    engine.setActivity("choosing")
-                    // The picker gives no "cancelled" event; the window regaining focus means it closed.
-                    window.addEventListener("focus", () => setTimeout(() => engine.setActivity(null), 300), { once: true })
+                    if (o.picker) {
+                      engine.setActivity("choosing")
+                      // The picker gives no "cancelled" event; the window regaining focus means it closed.
+                      window.addEventListener("focus", () => setTimeout(() => engine.setActivity(null), 300), { once: true })
+                    }
                     o.act()
                   }}
                   className="flex h-10 items-center gap-2.5 rounded-xl px-3 text-sm font-medium whitespace-nowrap hover:bg-muted pointer-coarse:h-12"
@@ -224,7 +260,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
           onClick={() => setMenu((v) => !v)}
           aria-expanded={menu}
           aria-haspopup="menu"
-          aria-label="Attach files or a folder"
+          aria-label="Attach files, a doodle or a poll"
         >
           <PaperclipIcon />
         </Button>
@@ -300,7 +336,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
           enterKeyHint="send"
         />
         )}
-        <AnimatePresence initial={false}>
+        <AnimatePresence initial={false} mode="popLayout">
           {has && (
             <motion.span key="send" initial={{ scale: 0.4, opacity: 0, rotate: -60 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={{ scale: 0.4, opacity: 0, rotate: 60 }} transition={{ type: "spring", stiffness: 600, damping: 28 }} className="flex">
               <Button type="submit" size={compact ? "icon-sm" : "icon"} variant={secret ? "white" : "default"} className={cn("pointer-coarse:size-11", secret && "text-[#111]")} aria-label={secret ? "Send secret" : drafts.length ? `Send ${drafts.length} file${drafts.length > 1 ? "s" : ""}${text.trim() ? " and message" : ""}` : connected ? "Send" : "Queue message"}>
@@ -308,8 +344,18 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
               </Button>
             </motion.span>
           )}
+          {!has && !secret && (
+            <motion.span key="mic" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={{ type: "spring", stiffness: 600, damping: 28 }} className="flex">
+              <Button type="button" variant="ghost" size={compact ? "icon-sm" : "icon"} className="text-muted-foreground pointer-coarse:size-11" onClick={() => void voice.start()} aria-label="Record a voice note" title="Record a voice note">
+                <MicIcon />
+              </Button>
+            </motion.span>
+          )}
         </AnimatePresence>
       </div>
+      )}
+      <DoodleDialog open={doodle} onOpenChange={setDoodle} onSend={sendNow} />
+      <PollDialog open={poll} onOpenChange={setPoll} engine={engine} />
     </form>
   )
 }

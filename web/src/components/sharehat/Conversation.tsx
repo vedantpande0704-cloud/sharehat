@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { ArrowDownIcon, CheckCheckIcon, CheckIcon, CopyIcon, DownloadIcon, RotateCcwIcon, XIcon } from "lucide-react"
 import { FileTypeIcon } from "./FileTypeIcon"
+import { PollCard, VoiceBubble, isVoiceNote } from "./Extras"
 import { Avatar } from "./Avatar"
 import { Shape } from "./Shapes"
 import { REACTIONS, type Activity, type Member, type SecretItem } from "@/session/engine"
@@ -32,7 +33,7 @@ const pop = { type: "spring", stiffness: 520, damping: 30, mass: 0.7 } as const
 export function Conversation({ items: rawItems, engine, filter = "all", empty, dense, me, peer, activity, receipts = true, members }: { items: TimelineItem[]; engine: ShareHatSession; filter?: Filter; empty?: React.ReactNode; dense?: boolean; me?: Profile; peer?: Profile | null; activity?: Activity | null; receipts?: boolean; members?: Member[] }) {
   // Groups: an outgoing item counts as seen once everyone online has seen it.
   const online = members ? Math.max(1, members.filter((m) => m.online).length) : 0
-  const items = members ? rawItems.map((i) => (i.kind !== "system" && i.kind !== "secret" && i.dir === "out" && i.seenBy?.length ? { ...i, seen: i.seenBy.length >= online } : i)) : rawItems
+  const items = members ? rawItems.map((i) => (i.kind !== "system" && i.kind !== "secret" && i.kind !== "poll" && i.dir === "out" && i.seenBy?.length ? { ...i, seen: i.seenBy.length >= online } : i)) : rawItems
   const end = useRef<HTMLDivElement>(null)
   const [atBottom, setAtBottom] = useState(true)
   const [unread, setUnread] = useState(0)
@@ -62,7 +63,7 @@ export function Conversation({ items: rawItems, engine, filter = "all", empty, d
     if (incoming.length) {
       buzz()
       const last = incoming[incoming.length - 1]
-      setAnnounce(last.kind === "text" ? `New message: ${last.text}` : last.kind === "file" ? `Receiving file: ${last.name}` : last.kind === "secret" ? "New secret. Reveal it when no one is around." : "")
+      setAnnounce(last.kind === "text" ? `New message: ${last.text}` : last.kind === "file" ? (isVoiceNote(last) ? "New voice note" : `Receiving file: ${last.name}`) : last.kind === "poll" ? `New poll: ${last.question}` : last.kind === "secret" ? "New secret. Reveal it when no one is around." : "")
     }
     if (atBottom || mine) {
       requestAnimationFrame(() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" }))
@@ -73,7 +74,7 @@ export function Conversation({ items: rawItems, engine, filter = "all", empty, d
   useEffect(() => {
     const mark = () => {
       if (!atBottom || document.visibilityState !== "visible") return
-      const ids = items.filter((i) => i.kind !== "system" && i.dir === "in" && (i.kind === "text" || i.state === "done")).map((i) => i.id)
+      const ids = items.filter((i) => i.kind !== "system" && i.dir === "in" && (i.kind === "text" || (i.kind === "file" && i.state === "done"))).map((i) => i.id)
       if (ids.length) engine.markSeen(ids)
     }
     mark()
@@ -122,7 +123,7 @@ export function Conversation({ items: rawItems, engine, filter = "all", empty, d
                   )
                 }
                 const render = (extra?: React.ReactNode) =>
-                  it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} extra={extra} /> : it.kind === "secret" ? <SecretBubble item={it} engine={engine} peerName={it.fromProfile?.name ?? peer?.name} /> : <FileCard item={it} engine={engine} dense={dense} extra={extra} />
+                  it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} extra={extra} /> : it.kind === "secret" ? <SecretBubble item={it} engine={engine} peerName={it.fromProfile?.name ?? peer?.name} /> : it.kind === "poll" ? <PollCard item={it} engine={engine} members={members} /> : <FileCard item={it} engine={engine} dense={dense} extra={extra} />
                 const body = render()
                 if (it.kind === "system" || !me) return <Row key={it.id} item={it}>{body}</Row>
                 const prev = shown[i - 1]
@@ -380,6 +381,7 @@ function FileCard({ item, engine, dense, extra }: { item: FileItem; engine: Shar
       meta = item.paused ? `Paused at ${pct}% · continues when you reconnect` : `Stopped at ${pct}% · connection lost`
   }
 
+  if (item.state === "done" && item.url && isVoiceNote(item)) return <VoiceBubble item={item} extra={extra} />
   const isImage = item.mime.startsWith("image/") || fileKind(item.name, item.mime) === "image"
   const showPreview = item.state === "done" && !!item.url && isImage && item.size < 40 * 1024 * 1024
 
