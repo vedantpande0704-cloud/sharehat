@@ -234,7 +234,7 @@ export default function About() {
             <h1 className="text-[64px] leading-[0.92] font-semibold tracking-[-0.05em] sm:text-[84px] lg:text-[104px]">
               {words.map((w) => (
                 <span key={w}>
-                  <span className="inline-block overflow-hidden pb-1 align-bottom">
+                  <span className="inline-block overflow-hidden pb-[0.2em] -mb-[0.2em] align-bottom">
                     <span data-word className="inline-block">{w}</span>
                   </span>{" "}
                 </span>
@@ -242,7 +242,7 @@ export default function About() {
               <span className="mt-3 block text-[0.42em] leading-none tracking-[-0.03em] whitespace-nowrap">
                 {["No", "app.", "No", "login."].map((w, i) => (
                   <span key={i}>
-                    <span className="inline-block overflow-hidden pb-1 align-bottom">
+                    <span className="inline-block overflow-hidden pb-[0.2em] -mb-[0.2em] align-bottom">
                       <span data-word className="inline-block text-muted-foreground">{w}</span>
                     </span>{i < 3 ? " " : ""}
                   </span>
