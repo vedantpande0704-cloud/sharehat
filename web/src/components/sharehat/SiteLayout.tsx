@@ -26,24 +26,24 @@ export function SiteLayout({ children, title }: { children: React.ReactNode; tit
           <Logo />
         </Link>
         <nav aria-label="Main" className="flex items-center gap-1 text-sm md:gap-6">
-          <Link to="/?s=how" className="hidden text-muted-foreground hover:text-foreground md:inline">
+          <Link to="/how-it-works" className="hidden text-muted-foreground hover:text-foreground md:inline">
             How it works
           </Link>
-          <Link to="/?s=privacy" className="hidden text-muted-foreground hover:text-foreground md:inline">
+          <Link to="/privacy" className="hidden text-muted-foreground hover:text-foreground md:inline">
             Privacy
           </Link>
-          <Link to="/?s=everywhere" className="hidden text-muted-foreground hover:text-foreground md:inline">
-            Extension &amp; desktop
+          <Link to="/extension" className="hidden text-muted-foreground hover:text-foreground md:inline">
+            Extension
           </Link>
           <Button asChild>
-            <Link to="/app">Open ShareHat</Link>
+            <Link to="/">Start sharing</Link>
           </Button>
         </nav>
       </header>
       <main id="main">{children}</main>
       <footer className="border-t border-black/5">
         <div className="mx-auto flex max-w-[1200px] flex-wrap justify-between gap-4 px-5 py-7 text-sm text-muted-foreground md:px-8">
-          <span>ShareHat · peer-to-peer, nothing stored</span>
+          <span>ShareHat · Encrypted in transit · Nothing stored</span>
           <nav aria-label="Footer" className="flex gap-6">
             <Link to="/how-it-works" className="hover:text-foreground">
               Guide

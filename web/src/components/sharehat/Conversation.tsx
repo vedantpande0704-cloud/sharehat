@@ -1,0 +1,318 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { AnimatePresence, motion, useReducedMotion } from "motion/react"
+import { ArrowDownIcon, CheckCheckIcon, CheckIcon, ClockIcon, CopyIcon, DownloadIcon, RotateCcwIcon, XIcon } from "lucide-react"
+import { FileTypeIcon } from "./FileTypeIcon"
+import { fileKind } from "@/lib/fileTypes"
+import { Button } from "@/components/ui/button"
+import { formatBytes, type FileItem, type ShareHatSession, type TextItem, type TimelineItem } from "@/session/engine"
+import { copyText } from "@/lib/clipboard"
+import { cn } from "@/lib/utils"
+
+export type Filter = "all" | "messages" | "files"
+
+const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+const linkify = (text: string) => /^https?:\/\/\S+$/i.test(text.trim())
+const buzz = (ms = 8) => {
+  if (typeof navigator !== "undefined" && "vibrate" in navigator && matchMedia("(pointer: coarse)").matches) navigator.vibrate(ms)
+}
+const pop = { type: "spring", stiffness: 520, damping: 30, mass: 0.7 } as const
+
+/**
+ * Telegram-style timeline: bubbles spring in from the sender's side, time and ticks sit inside the bubble,
+ * files show a ring around their icon, and a "jump to latest" button with an unread count appears when
+ * you've scrolled up. New arrivals are announced once to screen readers.
+ */
+export function Conversation({ items, engine, filter = "all", empty, dense }: { items: TimelineItem[]; engine: ShareHatSession; filter?: Filter; empty?: React.ReactNode; dense?: boolean }) {
+  const end = useRef<HTMLDivElement>(null)
+  const [atBottom, setAtBottom] = useState(true)
+  const [unread, setUnread] = useState(0)
+  const [announce, setAnnounce] = useState("")
+  const seen = useRef(new Set(items.map((i) => i.id)))
+  const shown = items.filter((i) => (filter === "all" ? true : filter === "files" ? i.kind === "file" : i.kind !== "file"))
+
+  // Track whether the newest message is on screen.
+  useEffect(() => {
+    const el = end.current
+    if (!el) return
+    const io = new IntersectionObserver(([e]) => {
+      setAtBottom(e.isIntersecting)
+      if (e.isIntersecting) setUnread(0)
+    }, { threshold: 0 })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [shown.length > 0]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // New items: follow if at the bottom (or if I sent it), otherwise count them; announce incoming ones.
+  useLayoutEffect(() => {
+    const fresh = items.filter((i) => !seen.current.has(i.id))
+    if (!fresh.length) return
+    fresh.forEach((i) => seen.current.add(i.id))
+    const mine = fresh.some((i) => i.kind !== "system" && i.dir === "out")
+    const incoming = fresh.filter((i) => i.kind !== "system" && i.dir === "in")
+    if (incoming.length) {
+      buzz()
+      const last = incoming[incoming.length - 1]
+      setAnnounce(last.kind === "text" ? `New message: ${last.text}` : last.kind === "file" ? `Receiving file: ${last.name}` : "")
+    }
+    if (atBottom || mine) {
+      requestAnimationFrame(() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" }))
+    } else if (incoming.length) setUnread((n) => n + incoming.length)
+  }, [items.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Start at the bottom when the list first appears or the filter changes.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" })
+  }, [filter])
+
+  return (
+    <>
+      <p className="sr-only" role="status" aria-live="polite">
+        {announce}
+      </p>
+      {!shown.length ? (
+        empty
+      ) : (
+        <div className="relative flex min-h-full flex-col">
+          <ol className={cn("flex flex-col", dense ? "gap-2.5" : "gap-3")} aria-label="Conversation">
+            <AnimatePresence initial={false}>
+              {shown.map((it) => (
+                <Row key={it.id} item={it}>
+                  {it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} /> : <FileCard item={it} engine={engine} dense={dense} />}
+                </Row>
+              ))}
+            </AnimatePresence>
+          </ol>
+          <div ref={end} aria-hidden className="h-px" />
+          <AnimatePresence>
+            {!atBottom && (
+              <motion.div initial={{ opacity: 0, scale: 0.6, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.6, y: 8 }} transition={pop} className="pointer-events-none sticky bottom-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" })}
+                  className="pointer-events-auto relative flex size-11 items-center justify-center rounded-full border bg-background shadow-[0_6px_20px_-6px_rgba(17,17,17,.25)] transition-transform outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30 active:scale-90"
+                  aria-label={unread ? `Jump to latest, ${unread} new` : "Jump to latest"}
+                >
+                  <ArrowDownIcon className="size-5" />
+                  <AnimatePresence>
+                    {unread > 0 && (
+                      <motion.span key={unread} initial={{ scale: 0.4 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={pop} className="tabular absolute -top-1.5 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">
+                        {unread}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
+    </>
+  )
+}
+
+function Row({ item, children }: { item: TimelineItem; children: React.ReactNode }) {
+  const reduce = useReducedMotion()
+  const out = item.kind !== "system" && item.dir === "out"
+  const origin = item.kind === "system" ? "50% 50%" : out ? "100% 100%" : "0% 100%"
+  return (
+    <motion.li
+      layout={reduce ? false : "position"}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.8, y: 14 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.9 }}
+      transition={pop}
+      style={{ transformOrigin: origin }}
+      className="flex flex-col"
+    >
+      {children}
+    </motion.li>
+  )
+}
+
+function SystemRow({ text, tone, ts }: { text: string; tone: string; ts: number }) {
+  return (
+    <span className="mx-auto inline-flex min-h-7 max-w-full items-center gap-2 rounded-full bg-muted px-3 py-1 text-center text-xs text-muted-foreground">
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone === "join" ? "bg-mint-strong" : tone === "leave" ? "bg-peach-strong" : "bg-muted-foreground")} />
+      <span>
+        {text} · {time(ts)}
+      </span>
+    </span>
+  )
+}
+
+/** Sending → queued clock; delivered → double tick that draws in. */
+function Ticks({ state }: { state: TextItem["state"] }) {
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {state === "queued" ? (
+        <motion.span key="q" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.6 }}>
+          <ClockIcon className="size-3" aria-hidden />
+          <span className="sr-only">Queued</span>
+        </motion.span>
+      ) : (
+        <motion.span key="d" initial={{ opacity: 0, scale: 0.4, x: -4 }} animate={{ opacity: 1, scale: 1, x: 0 }} transition={pop}>
+          <CheckCheckIcon className="size-3.5" aria-hidden strokeWidth={2.4} />
+          <span className="sr-only">Delivered</span>
+        </motion.span>
+      )}
+    </AnimatePresence>
+  )
+}
+
+function TextBubble({ item, engine, dense }: { item: TextItem; engine: ShareHatSession; dense?: boolean }) {
+  const out = item.dir === "out"
+  const queued = item.state === "queued"
+  const [flash, setFlash] = useState(false)
+  const copy = async () => {
+    if (await copyText(item.text)) {
+      engine.markCopied(item.id)
+      buzz(12)
+      setFlash(true)
+      setTimeout(() => setFlash(false), 900)
+    }
+  }
+  return (
+    <div className={cn("group flex max-w-[85%] flex-col gap-1 sm:max-w-[70%] lg:max-w-[60%]", out ? "items-end self-end" : "items-start self-start pointer-fine:flex-row pointer-fine:items-center pointer-fine:gap-2")}>
+      <motion.div
+        animate={flash ? { scale: [1, 0.96, 1] } : { scale: 1 }}
+        transition={{ duration: 0.3 }}
+        className={cn(
+          "relative px-3.5 pt-2 pb-1.5 leading-relaxed break-words whitespace-pre-wrap",
+          dense ? "text-[13px]" : "text-[15px]",
+          out
+            ? queued
+              ? "rounded-[20px] rounded-br-md border border-dashed border-sky-foreground/30 bg-sky text-sky-foreground"
+              : "rounded-[20px] rounded-br-md bg-primary text-primary-foreground"
+            : "rounded-[20px] rounded-bl-md bg-muted",
+          flash && "ring-2 ring-mint-strong/50"
+        )}
+      >
+        {linkify(item.text) ? (
+          <a href={item.text} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 break-all">
+            {item.text}
+          </a>
+        ) : (
+          item.text
+        )}
+        {/* Telegram puts time + ticks inside the bubble, bottom-right. */}
+        <span className={cn("tabular float-right mt-1.5 ml-3 inline-flex translate-y-0.5 items-center gap-1 text-[11px] leading-none", out ? "opacity-70" : "text-muted-foreground")}>
+          {time(item.ts)}
+          {out && <Ticks state={item.state} />}
+        </span>
+      </motion.div>
+      {!out && (
+        <Button variant="outline" size="sm" className={cn("h-8 shrink-0 rounded-full px-3 text-xs transition-opacity pointer-coarse:h-10 pointer-coarse:px-4", !item.copied && "pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100")} onClick={copy} aria-label={item.copied ? "Copied. Copy again" : "Copy message"}>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span key={item.copied ? "y" : "n"} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={pop} className="flex items-center gap-1.5">
+              {item.copied ? <CheckIcon className="size-3.5 text-mint-strong" /> : <CopyIcon className="size-3.5" />}
+              {item.copied ? "Copied" : "Copy"}
+            </motion.span>
+          </AnimatePresence>
+        </Button>
+      )}
+      {out && queued && <span className="text-[11px] text-muted-foreground">Sends when connected</span>}
+    </div>
+  )
+}
+
+/** Telegram-style ring around the file icon while it moves. */
+function ProgressRing({ pct, size }: { pct: number; size: number }) {
+  const r = size / 2 - 2
+  const c = 2 * Math.PI * r
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="absolute inset-0 -rotate-90" aria-hidden>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity={0.15} strokeWidth={3} />
+      <motion.circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeDasharray={c} animate={{ strokeDashoffset: c * (1 - pct / 100) }} transition={{ type: "tween", duration: 0.3 }} />
+    </svg>
+  )
+}
+
+const fileTone: Record<FileItem["state"], string> = {
+  queued: "bg-sky text-sky-foreground",
+  sending: "bg-lavender text-lavender-foreground",
+  receiving: "bg-lavender text-lavender-foreground",
+  done: "bg-mint text-mint-foreground",
+  cancelled: "bg-muted text-muted-foreground",
+  failed: "bg-rose text-rose-foreground",
+}
+
+function FileCard({ item, engine, dense }: { item: FileItem; engine: ShareHatSession; dense?: boolean }) {
+  const out = item.dir === "out"
+  const live = item.state === "sending" || item.state === "receiving"
+  const pct = item.size ? Math.min(100, Math.round((item.bytes / item.size) * 100)) : 100
+  const left = live && item.bytesPerSec > 0 ? Math.ceil((item.size - item.bytes) / item.bytesPerSec) : null
+  const tone = item.state === "done" && out ? "bg-sky text-sky-foreground" : fileTone[item.state]
+  const icon = dense ? 40 : 48
+
+  let meta: string
+  switch (item.state) {
+    case "queued":
+      meta = `Queued · ${formatBytes(item.size)}`
+      break
+    case "sending":
+    case "receiving":
+      meta = `${pct}% · ${formatBytes(item.bytes)} of ${formatBytes(item.size)}${left !== null ? ` · ${left < 60 ? `${left} s` : `${Math.ceil(left / 60)} min`} left` : ""}`
+      break
+    case "done":
+      meta = `${out ? "Sent" : "Received"} · ${formatBytes(item.size)} · ${time(item.ts)}`
+      break
+    case "cancelled":
+      meta = `Cancelled · ${formatBytes(item.size)}`
+      break
+    default:
+      meta = `Stopped at ${pct}% · connection lost`
+  }
+
+  const isImage = item.mime.startsWith("image/") || fileKind(item.name, item.mime) === "image"
+  const showPreview = item.state === "done" && !!item.url && isImage && item.size < 40 * 1024 * 1024
+
+  return (
+    <div className={cn("flex w-full max-w-[92%] flex-col gap-3 rounded-[20px] p-3 transition-colors duration-500 sm:w-[360px]", dense && "sm:w-full", tone, out ? "self-end rounded-br-md" : "self-start rounded-bl-md")}>
+      {showPreview && (
+        <motion.a initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={pop} href={item.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl bg-white/60" aria-label={`Open ${item.name}`}>
+          <img src={item.url} alt="" className="max-h-56 w-full object-cover" loading="lazy" />
+        </motion.a>
+      )}
+      <div className="flex items-center gap-3">
+        <span className="relative flex shrink-0 items-center justify-center" style={{ width: icon, height: icon }}>
+          {live && <ProgressRing pct={pct} size={icon} />}
+          <FileTypeIcon name={item.name} mime={item.mime} size={live ? icon - 14 : icon - 6} />
+          <AnimatePresence>
+            {item.state === "done" && (
+              <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ ...pop, delay: 0.05 }} className="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full bg-mint-strong text-white ring-2 ring-white" aria-hidden>
+                <CheckIcon className="size-3" strokeWidth={3} />
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate font-semibold" title={item.name}>
+            {item.name}
+          </span>
+          <span className="tabular text-[13px] opacity-90" aria-live={live ? "off" : "polite"}>
+            {meta}
+          </span>
+        </div>
+        {(live || item.state === "queued") && out && (
+          <Button variant="white" size="icon-sm" className="shrink-0 text-current pointer-coarse:size-11" onClick={() => engine.cancelTransfer(item.id)} aria-label={`Cancel sending ${item.name}`}>
+            <XIcon />
+          </Button>
+        )}
+      </div>
+      {live && <span className="sr-only" role="progressbar" aria-label={`${item.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} />}
+      {item.state === "done" && item.url && (
+        <Button asChild variant="white" size="sm" className="w-fit text-xs text-foreground pointer-coarse:h-10 pointer-coarse:px-4" onClick={() => (engine.markSaved(item.id), buzz(10))}>
+          <a href={item.url} download={item.name}>
+            {item.saved && !out ? <CheckIcon className="size-3.5" /> : <DownloadIcon className="size-3.5" />}
+            {out ? "Save a copy" : item.saved ? "Saved" : "Save"}
+          </a>
+        </Button>
+      )}
+      {item.state === "failed" && out && (
+        <span className="flex items-center gap-1.5 text-xs">
+          <RotateCcwIcon className="size-3" /> Send it again once reconnected.
+        </span>
+      )}
+    </div>
+  )
+}

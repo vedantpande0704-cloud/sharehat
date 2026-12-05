@@ -51,7 +51,7 @@ export default function HowItWorks() {
         <div className="mt-20 flex flex-wrap items-center justify-between gap-6 rounded-[28px] bg-white p-8 md:p-12">
           <h2 className="text-2xl font-semibold">Ready when you are.</h2>
           <Button asChild size="lg">
-            <Link to="/app">Start a session</Link>
+            <Link to="/">Start a session</Link>
           </Button>
         </div>
       </div>

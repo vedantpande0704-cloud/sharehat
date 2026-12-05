@@ -9,7 +9,7 @@ export default function NotFound() {
         <h1 className="text-3xl font-semibold">This page doesn’t exist</h1>
         <p className="text-muted-foreground">If someone sent you a code, you can enter it in the app.</p>
         <Button asChild className="mt-3">
-          <Link to="/app">Open ShareHat</Link>
+          <Link to="/">Open ShareHat</Link>
         </Button>
       </div>
     </SiteLayout>

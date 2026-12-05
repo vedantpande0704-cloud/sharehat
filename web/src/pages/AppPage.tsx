@@ -6,12 +6,12 @@ import {
   LinkIcon,
   MenuIcon,
   MessageSquareIcon,
-  MonitorIcon,
   PanelLeftIcon,
   PuzzleIcon,
   ShieldIcon,
   type LucideIcon,
 } from "lucide-react"
+import { motion } from "motion/react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -149,7 +149,7 @@ export default function AppPage() {
           </DropZone>
 
           {/* Mobile tab bar */}
-          <nav aria-label="Sections" className="pb-safe flex shrink-0 border-t bg-background px-2 pt-1.5 md:hidden">
+          <nav aria-label="Sections" className="pb-safe flex shrink-0 border-t bg-background px-2 pt-1.5 lg:hidden">
             {[
               { l: "Connect", i: LinkIcon, on: view === "connect", f: () => go("connect") },
               { l: "Chat", i: MessageSquareIcon, on: view === "chat" && filter !== "files", f: () => go("chat") },
@@ -160,11 +160,11 @@ export default function AppPage() {
                 type="button"
                 onClick={t.f}
                 aria-current={t.on ? "page" : undefined}
-                className={cn("relative flex h-14 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-[11px]", t.on ? "font-semibold text-foreground" : "text-muted-foreground")}
+                className={cn("relative flex h-14 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-[11px] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30 active:bg-muted", t.on ? "font-semibold text-foreground" : "text-muted-foreground")}
               >
-                <t.i className={cn("size-5", t.on && "fill-foreground/10")} strokeWidth={t.on ? 2.2 : 1.8} />
+                <motion.span animate={{ scale: t.on ? 1.1 : 1, y: t.on ? -1 : 0 }} transition={{ type: "spring", stiffness: 500, damping: 26 }} className="flex"><t.i className={cn("size-5", t.on && "fill-foreground/10")} strokeWidth={t.on ? 2.2 : 1.8} /></motion.span>
                 {t.l}
-                {!!t.n && <span className="tabular absolute top-1 left-[calc(50%+6px)] flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] text-primary-foreground">{t.n}</span>}
+                {!!t.n && <motion.span key={t.n} initial={{ scale: 0.3 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 600, damping: 22 }} className="tabular absolute top-1 left-[calc(50%+6px)] flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] text-primary-foreground" aria-label={`${t.n} files`}>{t.n}</motion.span>}
               </button>
             ))}
           </nav>
@@ -202,11 +202,6 @@ function Content(props: {
   if (view === "connect") {
     return (
       <div className={scroll}>
-        {state.peerLeft && (
-          <p role="status" className="mb-5 rounded-2xl bg-peach px-4 py-3 text-sm text-peach-foreground">
-            <strong className="font-semibold">{state.peerLeft} disconnected.</strong> Keep this tab open: they can rejoin with the same code until the room closes.
-          </p>
-        )}
         {state.status === "connected" ? (
           <ConnectedSummary state={state} />
         ) : (
@@ -224,9 +219,9 @@ function Content(props: {
         <div className="min-w-0">
           <h1 className="truncate text-2xl font-semibold tracking-tight md:text-[28px]">{connected ? state.peerName ?? "Connected device" : "Not connected yet"}</h1>
           <p className="text-sm text-muted-foreground">
-            {connected ? (state.route === "relay" ? "Connected via a relay. It forwards encrypted data it can’t read." : "Connected directly. Nothing passes through our server.") : (
+            {connected ? (state.route === "relay" ? "Connected via relay · encrypted" : "Connected directly · encrypted") : (
               <>
-                Messages you write now are queued.{" "}
+                Not connected.{" "}
                 <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={props.onGoConnect}>
                   Connect a device
                 </button>
@@ -234,7 +229,7 @@ function Content(props: {
             )}
           </p>
         </div>
-        <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)} className="max-md:hidden">
+        <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)} className="max-lg:hidden">
           <TabsList aria-label="Show">
             <TabsTrigger value="all">All</TabsTrigger>
             <TabsTrigger value="messages">Messages</TabsTrigger>
@@ -250,14 +245,14 @@ function Content(props: {
           empty={
             <div className="flex h-full min-h-48 flex-col items-center justify-center gap-1 text-center text-sm text-muted-foreground">
               <p className="font-medium text-foreground">{filter === "files" ? "No files yet" : "Nothing here yet"}</p>
-              <p>{filter === "files" ? "Attach or drop a file to send it." : "Type a message or drop a file to send it."}</p>
+              <p>{filter === "files" ? "Drop a file here to send it." : "Type a message, or drop a file."}</p>
             </div>
           }
         />
       </section>
       <Composer engine={engine} connected={connected} className="shrink-0" />
       {connected && files > 0 && (
-        <p className="-mt-2 shrink-0 text-center text-xs text-muted-foreground">Files live only in this tab’s memory. Save the ones you need before you end the session.</p>
+        <p className="-mt-2 shrink-0 text-center text-xs text-muted-foreground">Files stay only in this tab. Save them before you end.</p>
       )}
     </div>
   )
@@ -269,10 +264,10 @@ function ConnectedSummary({ state }: { state: SessionState }) {
       <h1 className="text-[28px] font-semibold tracking-tight">You’re connected</h1>
       <div className="rounded-3xl bg-mint p-6 text-mint-foreground">
         <p className="text-lg font-semibold">{state.peerName ?? "The other device"}</p>
-        <p className="mt-1 opacity-90">{state.route === "relay" ? "Via a relay that forwards encrypted data it can’t read." : "Direct, encrypted connection. Nothing passes through our server."}</p>
+        <p className="mt-1 opacity-90">{state.route === "relay" ? "Via relay · encrypted" : "Direct · encrypted"}</p>
         <p className="tabular mt-4 text-sm">Room {formatCode(state.roomCode)}</p>
       </div>
-      <p className="text-sm text-muted-foreground">A room connects exactly two devices. To pair a different device, end this session first.</p>
+      <p className="text-sm text-muted-foreground">One room, two devices. End this session to pair another.</p>
     </div>
   )
 }
@@ -280,7 +275,7 @@ function ConnectedSummary({ state }: { state: SessionState }) {
 type NavItem = { label: string; icon: LucideIcon; active: boolean; onClick: () => void; count?: number }
 
 function Sidebar({ state, engine, nav, canEnd, onEnd, onHow, onCollapse }: { state: SessionState; engine: ShareHatSession; nav: NavItem[]; canEnd: boolean; onEnd: () => void; onHow: () => void; onCollapse: () => void }) {
-  const item = "flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[13px] font-medium transition-colors hover:bg-white/60"
+  const item = "flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-left text-[13px] font-medium transition-colors outline-none hover:bg-white/60 focus-visible:ring-[3px] focus-visible:ring-ring/30 active:scale-[0.98] pointer-coarse:h-12"
   return (
     <div className="flex h-full w-full flex-col gap-1 px-3.5 py-5">
       <div className="flex items-center justify-between px-1.5 pb-5">
@@ -296,7 +291,7 @@ function Sidebar({ state, engine, nav, canEnd, onEnd, onHow, onCollapse }: { sta
         <button key={n.label} type="button" onClick={n.onClick} aria-current={n.active ? "page" : undefined} className={cn(item, n.active && "bg-white shadow-xs hover:bg-white")}>
           <n.icon className="size-4" />
           {n.label}
-          {!!n.count && <span className="tabular ml-auto flex size-5 items-center justify-center rounded-full bg-primary text-[11px] text-primary-foreground">{n.count}</span>}
+          {!!n.count && <motion.span key={n.count} initial={{ scale: 0.3 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 600, damping: 22 }} className="tabular ml-auto flex size-5 items-center justify-center rounded-full bg-primary text-[11px] text-primary-foreground">{n.count}</motion.span>}
         </button>
       ))}
       <p className="px-1.5 pt-6 pb-1.5 text-xs text-muted-foreground">Help</p>
@@ -304,21 +299,17 @@ function Sidebar({ state, engine, nav, canEnd, onEnd, onHow, onCollapse }: { sta
         <CircleHelpIcon className="size-4" /> How it works
       </button>
       <Link to="/privacy" className={item}>
-        <ShieldIcon className="size-4" /> Privacy &amp; security
+        <ShieldIcon className="size-4" /> Privacy
       </Link>
-      <p className="px-1.5 pt-6 pb-1.5 text-xs text-muted-foreground">Get ShareHat</p>
       <Link to="/extension" className={item}>
         <PuzzleIcon className="size-4" /> Chrome extension
-      </Link>
-      <Link to="/?s=everywhere" className={item}>
-        <MonitorIcon className="size-4" /> Windows app
       </Link>
 
       {state.roomCode && state.status !== "ended" && (
         <div className="mt-auto flex flex-col gap-3 rounded-2xl bg-white/70 p-3.5">
           <div className="flex items-center justify-between">
             <span className="tabular text-[15px] font-semibold tracking-wider">{formatCode(state.roomCode)}</span>
-            <Button variant="white" size="sm" className="h-7 text-[11px]" onClick={() => shareInvite(engine)}>
+            <Button variant="white" size="sm" className="h-7 text-[11px] pointer-coarse:h-10" onClick={() => shareInvite(engine)}>
               Copy link
             </Button>
           </div>

@@ -1,3 +1,5 @@
+import { useRef, useState } from "react"
+import { AnimatePresence, motion } from "motion/react"
 import { CheckIcon, CircleAlertIcon, LinkIcon, RefreshCwIcon, ScanLineIcon, WifiOffIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -31,90 +33,100 @@ const ActiveCheck = () => (
   </svg>
 )
 
-/** Before pairing: show my code / join theirs, plus the "type now" queue. */
+/** Before pairing: show my code, or join theirs. Nothing else. */
 export function PairingPanel({ state, engine, onScan, tab, onTabChange, mobile }: { state: SessionState; engine: ShareHatSession; onScan: () => void; tab: string; onTabChange: (t: string) => void; mobile?: boolean }) {
-  const queued = state.items.filter((i): i is TextItem => i.kind === "text" && i.state === "queued")
   const joining = state.status === "joining"
   return (
-    <Tabs value={tab} onValueChange={onTabChange} className="gap-6">
+    <Tabs value={tab} onValueChange={onTabChange} className="mx-auto w-full max-w-3xl gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight md:text-[28px]">{mobile ? "Connect a device" : "Connect your other device"}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight md:text-[28px]">{tab === "show" ? "Send to any device" : "Receive from a device"}</h1>
         <TabsList aria-label="Pairing method">
           <TabsTrigger value="show">{tab === "show" && <ActiveCheck />}Show my code</TabsTrigger>
           <TabsTrigger value="join">{tab === "join" && <ActiveCheck />}Join theirs</TabsTrigger>
         </TabsList>
       </div>
 
-      <div className="flex flex-wrap gap-5">
-        <TabsContent value="show" className="flex min-w-0 flex-[3_1_440px] flex-wrap items-center gap-8 rounded-3xl border p-6 md:p-8">
-          <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-5">
-            <p className="text-sm text-muted-foreground">Scan the QR with the other device’s camera, or type this code on it.</p>
-            <CodeTiles code={state.roomCode} size={mobile ? "md" : "lg"} />
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => shareInvite(engine)} disabled={!state.roomCode}>
-                <LinkIcon /> {mobile ? "Share link" : "Copy invite link"}
-              </Button>
-              <Button variant="secondary" onClick={() => engine.newCode()} disabled={state.status !== "waiting"}>
-                <RefreshCwIcon /> New code
-              </Button>
-            </div>
-          </div>
-          <QrCode value={engine.inviteUrl()} className="w-full max-w-[200px] flex-[0_0_200px]" />
-        </TabsContent>
-
-        <TabsContent value="join" className="flex min-w-0 flex-[3_1_440px] flex-col gap-5 rounded-3xl border p-6 md:p-8">
-          {mobile && (
-            <Button size="lg" className="h-auto justify-start gap-4 rounded-3xl p-4 text-left" onClick={onScan}>
-              <span className="flex size-12 items-center justify-center rounded-2xl bg-periwinkle text-periwinkle-foreground">
-                <ScanLineIcon className="size-6" />
-              </span>
-              <span>
-                <span className="block text-base font-semibold">Scan a QR code</span>
-                <span className="block text-sm font-normal text-white/75">Point at the code on the other screen</span>
-              </span>
+      <TabsContent value="show" className="flex min-w-0 flex-wrap items-center gap-8 rounded-3xl border p-6 animate-in fade-in-0 md:p-8">
+        <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-5">
+          <p className="text-muted-foreground">Scan the QR on the other device, or type this code. No app needed.</p>
+          <CodeTiles key={state.roomCode} code={state.roomCode} size={mobile ? "md" : "lg"} />
+          <div className="flex flex-wrap gap-2">
+            <CopyInviteButton engine={engine} disabled={!state.roomCode} mobile={mobile} />
+            <Button variant="secondary" onClick={() => engine.newCode()} disabled={state.status !== "waiting"}>
+              <RefreshCwIcon /> New code
             </Button>
-          )}
-          <p className="text-sm text-muted-foreground">{mobile ? "Or type the code shown on the other device." : "Enter the code shown on the other device’s screen."}</p>
-          <div className="max-w-md">
-            <JoinForm onJoin={(c) => engine.join(c)} onScan={mobile ? undefined : onScan} error={state.joinError?.reason} onEdit={() => engine.clearJoinError()} busy={joining} />
           </div>
-        </TabsContent>
+          <WaitingLine state={state} />
+        </div>
+        <QrCode value={engine.inviteUrl()} className="w-full max-w-[200px] flex-[0_0_200px]" />
+      </TabsContent>
 
-        <section aria-labelledby="queue-title" className="flex min-w-0 flex-[2_1_280px] flex-col gap-3 rounded-3xl bg-sky p-6 text-sky-foreground">
-          <h2 id="queue-title" className="font-semibold">
-            Start typing now
-          </h2>
-          <p className="text-sm opacity-90">Anything you write waits here and sends the moment a device joins.</p>
-          {queued.length > 0 && (
-            <ul className="flex flex-col gap-1.5">
-              {queued.slice(-3).map((q) => (
-                <li key={q.id} className="flex items-center justify-between gap-3 rounded-xl bg-white px-3 py-2 text-sm text-foreground">
-                  <span className="truncate">{q.text}</span>
-                  <span className="shrink-0 text-xs text-sky-foreground">Queued</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Composer engine={engine} connected={false} compact className="mt-auto bg-white" />
-        </section>
-      </div>
+      <TabsContent value="join" className="flex min-w-0 flex-col gap-5 rounded-3xl border p-6 animate-in fade-in-0 md:p-8">
+        {mobile && (
+          <Button size="lg" className="h-auto justify-start gap-4 rounded-3xl p-4 text-left" onClick={onScan}>
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-periwinkle text-periwinkle-foreground">
+              <ScanLineIcon className="size-6" />
+            </span>
+            <span>
+              <span className="block text-base font-semibold">Scan a QR code</span>
+              <span className="block text-sm font-normal text-white/75">Point at the other screen</span>
+            </span>
+          </Button>
+        )}
+        <p className="text-muted-foreground">{mobile ? "Or type the code from the other screen." : "Type the code from the other screen."}</p>
+        <div className="max-w-md">
+          <JoinForm onJoin={(c) => engine.join(c)} onScan={mobile ? undefined : onScan} error={state.joinError?.reason} onEdit={() => engine.clearJoinError()} busy={joining} />
+        </div>
+      </TabsContent>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Fact tone="lavender" title="Direct" body="Data goes device to device, never through our server." />
-        <Fact tone="mint" title="Encrypted" body="The channel is encrypted in transit with DTLS." />
-        <Fact tone="peach" title="Temporary" body="The room deletes itself after 30 minutes or when you end it." />
-      </div>
+      <p className="text-center text-xs text-muted-foreground">Encrypted in transit · Nothing stored · Room closes in 30 minutes</p>
     </Tabs>
   )
 }
 
-function Fact({ tone, title, body }: { tone: "lavender" | "mint" | "peach"; title: string; body: string }) {
-  const c = { lavender: "bg-lavender text-lavender-foreground", mint: "bg-mint text-mint-foreground", peach: "bg-peach text-peach-foreground" }[tone]
+/** Copy (or share on phones) the invite link, then confirm in place. */
+function CopyInviteButton({ engine, disabled, mobile }: { engine: ShareHatSession; disabled?: boolean; mobile?: boolean }) {
+  const [done, setDone] = useState(false)
+  const timer = useRef<number>(undefined)
+  const go = async () => {
+    const url = engine.inviteUrl()
+    if (!url) return
+    if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
+      try {
+        await navigator.share({ title: "ShareHat", text: `Join my ShareHat: ${engine.state.roomCode}`, url })
+        return
+      } catch {
+        /* dismissed */
+      }
+    }
+    if (await copyText(url)) {
+      setDone(true)
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => setDone(false), 1600)
+    } else toast("Couldn’t copy. Share the code instead.")
+  }
   return (
-    <div className={cn("rounded-2xl p-4 text-sm", c)}>
-      <p className="font-semibold">{title}</p>
-      <p className="mt-1 leading-snug opacity-90">{body}</p>
-    </div>
+    <Button onClick={go} disabled={disabled} className="min-w-36">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span key={done ? "d" : "c"} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }} className="flex items-center gap-2">
+          {done ? <CheckIcon /> : <LinkIcon />}
+          {done ? "Link copied" : mobile ? "Share link" : "Copy invite link"}
+        </motion.span>
+      </AnimatePresence>
+    </Button>
+  )
+}
+
+function WaitingLine({ state }: { state: SessionState }) {
+  if (state.peerLeft) return <p role="status" className="text-sm text-muted-foreground"><strong className="font-medium text-foreground">{state.peerLeft} left.</strong> They can rejoin with the same code.</p>
+  return (
+    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+      <span className="relative flex size-2">
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-mint-strong opacity-60" />
+        <span className="relative inline-flex size-2 rounded-full bg-mint-strong" />
+      </span>
+      {state.status === "connecting" ? "Connecting…" : "Waiting for the other device"}
+    </p>
   )
 }
 
@@ -161,10 +173,10 @@ export const formatCode = (c: string) => (c.length === 6 ? `${c.slice(0, 3)} ${c
 
 export function FailedPanel({ engine }: { engine: ShareHatSession }) {
   return (
-    <CenteredNotice tone="rose" icon={<WifiOffIcon className="size-5" />} title="Couldn’t connect the devices" body="They found each other but couldn’t open a channel. This usually means a strict office or school network. Try again, or switch one device to mobile data.">
+    <CenteredNotice tone="rose" icon={<WifiOffIcon className="size-5" />} title="Couldn’t connect" body="The network may be blocking it. Try again, or switch one device to mobile data.">
       <Button onClick={() => engine.retry()}>Try again</Button>
       <Button variant="secondary" onClick={() => engine.startNewSession()}>
-        Start over with a new code
+        New code
       </Button>
     </CenteredNotice>
   )
@@ -174,7 +186,7 @@ export function EndedPanel({ state, engine }: { state: SessionState; engine: Sha
   const r = state.endReason
   const title = r === "expired" ? "This room has closed" : r === "you-ended" ? "Session ended" : "The other device ended the session"
   const body =
-    r === "expired" ? "Rooms close 30 minutes after they’re created, and everything in them is gone." : r === "you-ended" ? "The room was deleted on both devices." : "The room has been deleted on both sides."
+    r === "expired" ? "Rooms close after 30 minutes. Nothing is kept." : "Deleted on both devices. Nothing is kept."
   const unsaved = engine.unsavedFiles()
   return (
     <CenteredNotice tone="muted" title={title} body={body}>
@@ -217,7 +229,7 @@ export function LinkErrorPanel({ state, engine, onTypeCode }: { state: SessionSt
 
 export function OfflinePanel() {
   return (
-    <CenteredNotice tone="rose" icon={<WifiOffIcon className="size-5" />} title="Can’t reach ShareHat" body="Check your internet connection. This page will reconnect by itself when you’re back online.">
+    <CenteredNotice tone="rose" icon={<WifiOffIcon className="size-5" />} title="You’re offline" body="We’ll reconnect as soon as you’re back online.">
       <Button variant="secondary" onClick={() => location.reload()}>
         Reload
       </Button>

@@ -27,7 +27,7 @@ export default function ExtensionPage() {
               </a>
             </Button>
             <Button asChild size="lg" variant="white">
-              <Link to="/app">Use the web app</Link>
+              <Link to="/">Use the web app</Link>
             </Button>
           </div>
           <p className="mt-4 text-sm text-muted-foreground">Works in Chrome, Edge, Brave, Opera, Arc and other Chromium browsers.</p>

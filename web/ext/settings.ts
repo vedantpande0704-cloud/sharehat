@@ -1,4 +1,4 @@
-export const LIVE_SERVER = "https://clipboard.e204.store"
+export const LIVE_SERVER = "https://sharehat.e204.store"
 export const LOCAL_SERVER = "http://localhost:3000"
 
 export interface ExtSettings {
