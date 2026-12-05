@@ -1,8 +1,8 @@
 /**
- * Fun, temporary identities: "Mango Otter" with a cartoon otter on a mango-coloured disc.
+ * Fun, temporary identities: "Mango Raccoon" with the raccoon avatar.
  * One per browser tab, kept for the tab's life so a reconnect keeps the same name.
  */
-export const ANIMALS = ["otter", "fox", "panda", "cat", "bear", "koala", "frog", "penguin", "bunny", "owl"] as const
+export const ANIMALS = ["shiba", "raccoon", "ibex", "buffalo", "llama", "lion", "labrador", "fox", "bear", "pug", "gazelle", "panda"] as const
 export type Animal = (typeof ANIMALS)[number]
 
 export const FRUITS = [
