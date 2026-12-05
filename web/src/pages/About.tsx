@@ -119,7 +119,6 @@ function Section({ id, eyebrow, title, sub, children, className }: { id?: string
   return (
     <section id={id} className={cn("mx-auto w-full max-w-6xl scroll-mt-24 px-5 py-16 md:px-8 md:py-24", className)}>
       <div data-reveal className="mx-auto mb-10 max-w-2xl text-center md:mb-14">
-        {eyebrow && <p className="mb-3 inline-flex rounded-full bg-white px-3 py-1 text-xs font-semibold tracking-wide uppercase shadow-xs">{eyebrow}</p>}
         <h2 className="text-[32px] leading-[1.05] font-semibold tracking-tight text-balance md:text-5xl">{title}</h2>
         {sub && <p className="mt-4 text-base text-muted-foreground text-pretty md:text-lg">{sub}</p>}
       </div>
@@ -203,7 +202,7 @@ export default function About() {
     { scope: root }
   )
 
-  const words = ["Send", "files", "from", "phone", "to", "laptop."]
+  const words = ["Send", "anything."]
 
   return (
     <div ref={root} className="min-h-dvh overflow-x-clip bg-page text-foreground">
@@ -232,10 +231,7 @@ export default function About() {
         {/* Hero */}
         <section className="mx-auto grid w-full max-w-6xl items-center gap-10 px-5 pt-10 pb-6 md:px-8 md:pt-16 lg:grid-cols-[1fr_1.05fr]">
           <div className="text-center lg:text-left">
-            <p className="mb-5 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-xs font-semibold shadow-xs">
-              <span className="size-2 rounded-full bg-mint-strong" aria-hidden /> Free · works in any browser
-            </p>
-            <h1 className="text-[44px] leading-[0.95] font-semibold tracking-[-0.045em] sm:text-6xl lg:text-[72px]">
+            <h1 className="text-[64px] leading-[0.92] font-semibold tracking-[-0.05em] sm:text-[84px] lg:text-[104px]">
               {words.map((w) => (
                 <span key={w}>
                   <span className="inline-block overflow-hidden pb-1 align-bottom">
@@ -243,14 +239,15 @@ export default function About() {
                   </span>{" "}
                 </span>
               ))}
-              <br />
-              {["No", "app.", "No", "login."].map((w, i) => (
-                <span key={i}>
-                  <span className="inline-block overflow-hidden pb-1 align-bottom">
-                    <span data-word className="inline-block text-muted-foreground">{w}</span>
-                  </span>{i < 3 ? " " : ""}
-                </span>
-              ))}
+              <span className="mt-3 block text-[0.42em] leading-none tracking-[-0.03em] whitespace-nowrap">
+                {["No", "app.", "No", "login."].map((w, i) => (
+                  <span key={i}>
+                    <span className="inline-block overflow-hidden pb-1 align-bottom">
+                      <span data-word className="inline-block text-muted-foreground">{w}</span>
+                    </span>{i < 3 ? " " : ""}
+                  </span>
+                ))}
+              </span>
             </h1>
             <p data-hero-sub className="mx-auto mt-6 max-w-xl text-lg text-pretty text-muted-foreground lg:mx-0">
               {DEFINITION}
@@ -274,8 +271,8 @@ export default function About() {
           {[USE_CASES, [...USE_CASES].reverse()].map((row, r) => (
             <div key={r} className="flex w-max" data-marquee>
               {[...row, ...row].map((u, i) => (
-                <span key={i} aria-hidden={i >= row.length || undefined} className={cn("mr-3 inline-flex items-center gap-2 rounded-full py-2 pr-5 pl-2 text-sm font-semibold whitespace-nowrap", ["bg-white", "bg-lavender", "bg-mint", "bg-peach", "bg-sky"][(i + r) % 5])}>
-                  <FileTypeIcon name={u.file} size={26} />
+                <span key={i} aria-hidden={i >= row.length || undefined} className="mr-3 inline-flex items-center gap-2 rounded-full border border-foreground/20 py-2 pr-5 pl-2.5 text-sm font-medium whitespace-nowrap">
+                  <FileTypeIcon name={u.file} size={24} className="opacity-80 grayscale" />
                   {u.title}
                 </span>
               ))}
