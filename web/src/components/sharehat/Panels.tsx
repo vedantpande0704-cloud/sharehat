@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { CheckIcon, CircleAlertIcon, LinkIcon, QrCodeIcon, RefreshCwIcon, ScanLineIcon, WifiOffIcon } from "lucide-react"
+import { CheckIcon, CircleAlertIcon, LinkIcon, QrCodeIcon, RefreshCwIcon, ScanLineIcon, UsersIcon, WifiOffIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Avatar } from "./Avatar"
@@ -32,7 +32,15 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
   const joining = state.status === "joining"
   const me = myProfile()
   const [showQr, setShowQr] = useState(false)
-  const title = state.status === "connecting" ? "Found it. Connecting…" : state.peerLeft ? `${state.peerLeft} left` : "Looking for your other device"
+  const group = state.group
+  const joined = state.members.filter((m) => m.profile)
+  const title = group
+    ? `Group room · ${joined.length + 1} of 5`
+    : state.status === "connecting"
+      ? "Found it. Connecting…"
+      : state.peerLeft
+        ? `${state.peerLeft} left`
+        : "Looking for your other device"
   const share = (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex items-center gap-3">
@@ -40,16 +48,42 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
         <div className="min-w-0">
           <h2 className="text-base font-semibold tracking-tight md:text-lg">{title}</h2>
           <p className="text-sm text-muted-foreground">
-            You’re <span className="font-medium text-foreground">{me.name}</span>. Type this code on the other device.
+            {group ? (
+              <>Share this code with up to {Math.max(0, 4 - joined.length)} more {4 - joined.length === 1 ? "person" : "people"}.</>
+            ) : (
+              <>
+                You’re <span className="font-medium text-foreground">{me.name}</span>. Type this code on the other device.
+              </>
+            )}
           </p>
         </div>
       </div>
+      {group && (
+        <div className="flex items-center gap-2" aria-label="People in this group">
+          <div className="flex -space-x-2">
+            <Avatar profile={me} size={32} ring />
+            {joined.map((m) => (
+              <motion.span key={m.id} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 22 }}>
+                <Avatar profile={m.profile!} size={32} ring />
+              </motion.span>
+            ))}
+          </div>
+          <span className="text-xs text-muted-foreground">{joined.length ? joined.map((m) => m.profile!.name.split(" ")[1]).join(", ") + " joined" : "Waiting for people to join"}</span>
+        </div>
+      )}
       <CodeTiles key={state.roomCode} code={state.roomCode} size={mobile ? "md" : "lg"} />
       <div className="flex flex-wrap gap-2">
         <CopyInviteButton engine={engine} disabled={!state.roomCode} mobile={mobile} />
-        <Button variant="secondary" onClick={() => engine.newCode()} disabled={state.status !== "waiting"}>
-          <RefreshCwIcon /> New code
-        </Button>
+        {!group && (
+          <Button variant="secondary" onClick={() => engine.newCode()} disabled={state.status !== "waiting"}>
+            <RefreshCwIcon /> New code
+          </Button>
+        )}
+        {!group && state.role === "host" && state.status === "waiting" && (
+          <Button variant="secondary" onClick={() => engine.makeGroup()}>
+            <UsersIcon /> Make it a group
+          </Button>
+        )}
         {mobile && (
           <Button variant="secondary" onClick={() => setShowQr((v) => !v)} aria-expanded={showQr}>
             <QrCodeIcon /> {showQr ? "Hide QR" : "Show QR"}
@@ -80,13 +114,19 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
       </div>
       <section aria-label="Pair a device" className="flex flex-wrap items-center gap-x-10 gap-y-5 rounded-3xl border p-5 md:p-7">
         <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
-          {mobile ? join : share}
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="h-px flex-1 bg-border" />
-            or
-            <span className="h-px flex-1 bg-border" />
-          </div>
-          {mobile ? share : join}
+          {group ? (
+            share
+          ) : (
+            <>
+              {mobile ? join : share}
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                or
+                <span className="h-px flex-1 bg-border" />
+              </div>
+              {mobile ? share : join}
+            </>
+          )}
         </div>
         {!mobile && <QrCode value={engine.inviteUrl()} className="w-full max-w-[200px] flex-[0_0_200px] max-md:mx-auto" />}
       </section>
@@ -182,7 +222,7 @@ export function FailedPanel({ engine }: { engine: ShareHatSession }) {
 
 export function EndedPanel({ state, engine }: { state: SessionState; engine: ShareHatSession }) {
   const r = state.endReason
-  const title = r === "expired" ? "This room has closed" : r === "you-ended" ? "Session ended" : "The other device ended the session"
+  const title = r === "expired" ? "This room has closed" : r === "you-ended" ? "Session ended" : r === "removed" ? "You were removed from the group" : "The other device ended the session"
   const body =
     r === "expired" ? "Rooms close after 30 minutes. Nothing is kept." : "Deleted on both devices. Nothing is kept."
   const unsaved = engine.unsavedFiles()

@@ -9,6 +9,7 @@ import {
   PanelLeftIcon,
   BellRingIcon,
   EyeIcon,
+  UsersIcon,
   PuzzleIcon,
   RefreshCwIcon,
   ShieldIcon,
@@ -178,7 +179,7 @@ export default function AppPage() {
       </div>
 
       <QrScanner open={scanOpen} onOpenChange={setScanOpen} onCode={(c) => engine.join(c)} onTypeInstead={() => setView("connect")} />
-      <EndSessionDialog open={endOpen} onOpenChange={setEndOpen} onConfirm={() => engine.endSession()} unsaved={engine.unsavedFiles()} connected={state.status === "connected"} />
+      <EndSessionDialog open={endOpen} onOpenChange={setEndOpen} onConfirm={() => engine.endSession()} unsaved={engine.unsavedFiles()} connected={state.status === "connected"} mode={state.group ? (state.role === "host" ? "group-host" : "group-member") : "pair"} />
       <HowItWorksDialog open={howOpen} onOpenChange={setHowOpen} />
     </div>
   )
@@ -206,7 +207,7 @@ function Content(props: {
   if (view === "connect") {
     return (
       <div className={scroll}>
-        {state.status === "connected" ? (
+        {state.status === "connected" && !state.group ? (
           <ConnectedSummary state={state} />
         ) : (
           <PairingPanel state={state} engine={engine} onScan={props.onScan} mobile={typeof window !== "undefined" && window.innerWidth < 768} />
@@ -232,7 +233,18 @@ function Content(props: {
     if (bell.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) animate(bell.current, { rotate: [0, -22, 20, -14, 10, 0] }, { duration: 0.55 })
   }
   const incoming = state.items.find((i): i is FileItem => i.kind === "file" && i.dir === "in" && i.state === "receiving")
-  const live = incoming
+  const group = state.group
+  const joined = state.members.filter((m) => m.profile)
+  const activeMember = group ? state.members.find((m) => m.activity && m.profile) : undefined
+  const ACT = { typing: "is typing…", choosing: "is choosing a file…", dragging: "is dropping files…" } as const
+  const [membersOpen, setMembersOpen] = useState(false)
+  const live = group
+    ? incoming
+      ? `${incoming.fromProfile?.name.split(" ")[1] ?? "Someone"} is sending ${incoming.name}`
+      : activeMember
+        ? `${activeMember.profile!.name.split(" ")[1]} ${ACT[activeMember.activity!]}`
+        : ""
+    : incoming
     ? `sending ${incoming.name} · ${incoming.size ? Math.min(100, Math.round((incoming.bytes / incoming.size) * 100)) : 0}%`
     : state.peerActivity === "typing"
       ? "typing…"
@@ -247,14 +259,28 @@ function Content(props: {
     <div ref={shell} className="flex min-h-0 flex-1 flex-col gap-4 rounded-3xl px-4 pt-5 pb-4 md:px-7">
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          {state.everConnected && state.peerProfile && <Avatar profile={state.peerProfile} size={44} className={cn(!connected && "opacity-50 grayscale")} />}
+          {group ? (
+            <button type="button" onClick={() => setMembersOpen(true)} className="flex shrink-0 -space-x-3 rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30" aria-label="People in this group">
+              {joined.slice(0, 4).map((m) => (
+                <span key={m.id} className="relative">
+                  <Avatar profile={m.profile!} size={40} ring className={cn(!m.online && "opacity-50 grayscale")} />
+                  {m.activity && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full bg-lavender-foreground ring-2 ring-white" aria-hidden />}
+                </span>
+              ))}
+              {!joined.length && <span className="flex size-10 items-center justify-center rounded-full bg-muted ring-2 ring-white"><UsersIcon className="size-5 text-muted-foreground" /></span>}
+            </button>
+          ) : (
+            state.everConnected && state.peerProfile && <Avatar profile={state.peerProfile} size={44} className={cn(!connected && "opacity-50 grayscale")} />
+          )}
           <div className="min-w-0">
-          <h1 className="truncate text-2xl font-semibold tracking-tight md:text-[28px]">{state.everConnected ? state.peerProfile?.name ?? "Other device" : "Not connected yet"}</h1>
+          <h1 className="truncate text-2xl font-semibold tracking-tight md:text-[28px]">{group ? `Group · ${joined.length + 1}` : state.everConnected ? state.peerProfile?.name ?? "Other device" : "Not connected yet"}</h1>
           <p className="truncate text-sm text-muted-foreground" aria-live="polite">
             {connected && live ? (
               <motion.span key={incoming ? "sending" : live} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="font-medium text-lavender-foreground">
                 {live}
               </motion.span>
+            ) : group ? (
+              joined.length ? `You, ${joined.map((m) => m.profile!.name).join(", ")}` : "Waiting for people to join"
             ) : connected ? `${state.peerName ? `${state.peerName} · ` : ""}${state.route === "relay" ? "via relay · encrypted" : "direct · encrypted"}` : state.everConnected ? `${state.peerName ? `${state.peerName} · ` : ""}not connected` : (
               <>
                 Not connected.{" "}
@@ -267,8 +293,13 @@ function Content(props: {
           </div>
         </div>
         <div className="flex items-center gap-2">
+        {group && (
+          <Button variant="secondary" size="icon" className="pointer-coarse:size-11" onClick={() => setMembersOpen(true)} aria-label="Group members" title="Members">
+            <UsersIcon />
+          </Button>
+        )}
         {connected && (
-          <Button ref={bell} variant="secondary" size="icon" className="pointer-coarse:size-11" onClick={sendNudge} aria-label={`Nudge ${state.peerProfile?.name ?? "them"}`} title="Nudge">
+          <Button ref={bell} variant="secondary" size="icon" className="pointer-coarse:size-11" onClick={sendNudge} aria-label={group ? "Nudge everyone" : `Nudge ${state.peerProfile?.name ?? "them"}`} title="Nudge">
             <BellRingIcon />
           </Button>
         )}
@@ -284,12 +315,14 @@ function Content(props: {
         </Tabs>
         </div>
         <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} state={state} engine={engine} />
+        {group && <MembersDialog open={membersOpen} onOpenChange={setMembersOpen} state={state} engine={engine} />}
       </div>
       <section className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto border-t pt-5" aria-label="Messages and files">
         <Conversation
           me={myProfile()}
-          peer={state.peerProfile}
-          activity={connected ? state.peerActivity : null}
+          peer={group ? activeMember?.profile ?? null : state.peerProfile}
+          activity={connected ? (group ? activeMember?.activity ?? null : state.peerActivity) : null}
+          members={group ? state.members : undefined}
           receipts={state.prefs.receipts}
           items={state.items}
           engine={engine}
@@ -381,7 +414,7 @@ function Sidebar({ state, engine, nav, canEnd, onEnd, onHow, onCollapse }: { sta
           <SessionTimer expiresAt={state.expiresAt} />
           {canEnd && (
             <Button variant="destructive-soft" size="sm" className="h-9 rounded-xl text-[13px]" onClick={onEnd}>
-              End session
+              {state.group && state.role !== "host" ? "Leave group" : "End session"}
             </Button>
           )}
         </div>
@@ -447,6 +480,61 @@ function PrivacyDialog({ open, onOpenChange, state, engine }: { open: boolean; o
             <Switch checked={state.prefs.receipts} onCheckedChange={(v) => engine.setPrefs({ receipts: v })} aria-label="Read receipts" />
           </label>
         </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Who's in the group; the creator can lock it or remove people. */
+function MembersDialog({ open, onOpenChange, state, engine }: { open: boolean; onOpenChange: (o: boolean) => void; state: SessionState; engine: ShareHatSession }) {
+  const host = state.role === "host"
+  const me = myProfile()
+  const people = state.members.filter((m) => m.profile)
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Group · {people.length + 1} of 5</DialogTitle>
+          <DialogDescription>Code {formatCode(state.roomCode)}. Everyone here sees every message and file.</DialogDescription>
+        </DialogHeader>
+        <ul className="flex flex-col gap-2">
+          <li className="flex items-center gap-3 rounded-2xl bg-muted p-3">
+            <Avatar profile={me} size={40} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{me.name} (you)</span>
+              <span className="block text-xs text-muted-foreground">{host ? "Created this group" : "Member"}</span>
+            </span>
+          </li>
+          {people.map((m) => (
+            <li key={m.id} className="flex items-center gap-3 rounded-2xl bg-muted p-3">
+              <Avatar profile={m.profile!} size={40} className={cn(!m.online && "opacity-50 grayscale")} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{m.profile!.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {m.device ?? "Device"} · {m.online ? (m.away ? "away" : m.activity ? "typing…" : "online") : "reconnecting…"}
+                </span>
+              </span>
+              {host && (
+                <Button size="sm" variant="destructive-soft" className="h-8 pointer-coarse:h-10" onClick={() => engine.removeMember(m.id)} aria-label={`Remove ${m.profile!.name}`}>
+                  Remove
+                </Button>
+              )}
+            </li>
+          ))}
+          {!people.length && <li className="rounded-2xl border border-dashed p-4 text-center text-sm text-muted-foreground">No one has joined yet. Share the code.</li>}
+        </ul>
+        {host && (
+          <label className="flex items-start justify-between gap-4 rounded-2xl border p-4">
+            <span>
+              <span className="block font-medium">Lock group</span>
+              <span className="block text-sm text-muted-foreground">Stop anyone new from joining.</span>
+            </span>
+            <Switch checked={state.locked} onCheckedChange={(v) => engine.lockRoom(v)} aria-label="Lock group" />
+          </label>
+        )}
+        <Button variant="secondary" onClick={() => shareInvite(engine)} disabled={state.locked || people.length >= 4}>
+          <LinkIcon /> {state.locked ? "Group is locked" : people.length >= 4 ? "Group is full" : "Copy invite link"}
+        </Button>
       </DialogContent>
     </Dialog>
   )

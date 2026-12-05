@@ -11,9 +11,10 @@ export const joinErrorCopy: Record<JoinErrorReason, { title: string; body: strin
   "not-found": { title: "No room has this code", body: "Check it against the other screen. The code changes if they tap New code." },
   expired: { title: "This room has closed", body: "Rooms close 30 minutes after they’re created, and everything in them is gone." },
   ended: { title: "That session has ended", body: "The other device ended it. Ask them for a new code." },
-  full: { title: "This room is already in use", body: "A room connects exactly two devices. Ask for a fresh code, or start your own session." },
+  full: { title: "This room is full", body: "It already has as many devices as it can take. Ask for a fresh code, or start your own session." },
   "own-room": { title: "That’s your own code", body: "Enter the code shown on the other device." },
   "rate-limited": { title: "Too many attempts", body: "Wait a few seconds, then try again." },
+  locked: { title: "This group is locked", body: "The person who made it has stopped new people joining. Ask them to unlock it." },
 }
 
 export function JoinForm({

@@ -4,13 +4,13 @@ import { Button } from "@/components/ui/button"
 import type { FileItem } from "@/session/engine"
 
 /** Replaces the browser confirm(). Warns about received files that aren't saved yet. */
-export function EndSessionDialog({ open, onOpenChange, onConfirm, unsaved, connected }: { open: boolean; onOpenChange: (o: boolean) => void; onConfirm: () => void; unsaved: FileItem[]; connected: boolean }) {
+export function EndSessionDialog({ open, onOpenChange, onConfirm, unsaved, connected, mode = "pair" }: { open: boolean; onOpenChange: (o: boolean) => void; onConfirm: () => void; unsaved: FileItem[]; connected: boolean; mode?: "pair" | "group-host" | "group-member" }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{connected ? "End this session for both devices?" : "End this session?"}</AlertDialogTitle>
-          <AlertDialogDescription>The room is deleted and the chat is cleared. This can’t be undone.</AlertDialogDescription>
+          <AlertDialogTitle>{mode === "group-member" ? "Leave this group?" : mode === "group-host" ? "End the group for everyone?" : connected ? "End this session for both devices?" : "End this session?"}</AlertDialogTitle>
+          <AlertDialogDescription>{mode === "group-member" ? "Your chat is cleared on this device. The others can keep going." : "The room is deleted and the chat is cleared. This can’t be undone."}</AlertDialogDescription>
         </AlertDialogHeader>
         {unsaved.length > 0 && (
           <p className="rounded-xl bg-peach px-3 py-2.5 text-sm text-peach-foreground">
@@ -21,7 +21,7 @@ export function EndSessionDialog({ open, onOpenChange, onConfirm, unsaved, conne
         <AlertDialogFooter>
           <AlertDialogCancel>Keep session</AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm} className="bg-destructive hover:bg-destructive/90">
-            {connected ? "End for both" : "End session"}
+            {mode === "group-member" ? "Leave group" : mode === "group-host" ? "End for everyone" : connected ? "End for both" : "End session"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -35,8 +35,8 @@ export type Status =
   | "failed" // 30 s passed without a channel
   | "ended"
 
-export type JoinErrorReason = "invalid" | "not-found" | "expired" | "ended" | "full" | "own-room" | "rate-limited"
-export type EndReason = "you-ended" | "ended-by-peer" | "host-left" | "expired"
+export type JoinErrorReason = "invalid" | "not-found" | "expired" | "ended" | "full" | "own-room" | "rate-limited" | "locked"
+export type EndReason = "you-ended" | "ended-by-peer" | "host-left" | "expired" | "removed"
 
 export interface TextItem {
   kind: "text"
@@ -50,6 +50,12 @@ export interface TextItem {
   otp?: boolean
   myReaction?: string
   peerReaction?: string
+  /** Groups: who sent it (member id) and how they looked at the time. */
+  from?: string
+  fromProfile?: Profile
+  /** Groups: member ids that have seen it, and member reactions. */
+  seenBy?: string[]
+  reactions?: Record<string, string>
   /** The sender's id for an incoming message (used for seen/copied receipts). */
   rid?: string
   /** Outgoing: the other side has seen it / copied it. */
@@ -71,8 +77,17 @@ export interface FileItem {
   saved?: boolean
   seen?: boolean
   peerSaved?: boolean
+  /** Groups: how many devices it's going to, and which have it. */
+  targets?: number
+  deliveredTo?: string[]
   myReaction?: string
   peerReaction?: string
+  /** Groups: who sent it (member id) and how they looked at the time. */
+  from?: string
+  fromProfile?: Profile
+  /** Groups: member ids that have seen it, and member reactions. */
+  seenBy?: string[]
+  reactions?: Record<string, string>
 }
 export interface SystemItem {
   kind: "system"
@@ -97,9 +112,20 @@ export interface SecretItem {
   /** Incoming: the sender's id, for opened/gone notices. */
   rid?: string
   seen?: boolean
+  from?: string
+  fromProfile?: Profile
 }
 export type TimelineItem = TextItem | FileItem | SystemItem | SecretItem
 export type Activity = "typing" | "choosing" | "dragging"
+/** Someone else in a group room. */
+export interface Member {
+  id: string
+  profile: Profile | null
+  device: string | null
+  activity: Activity | null
+  away: boolean
+  online: boolean
+}
 export interface Draft {
   id: string
   file: File
@@ -131,6 +157,10 @@ export interface SessionState {
   drafts: Draft[]
   /** When the other person last nudged us (drives the shake). */
   nudgedAt: number
+  /** Group room (up to 5 devices). */
+  group: boolean
+  members: Member[]
+  locked: boolean
   items: TimelineItem[]
   joinError: { code: string; reason: JoinErrorReason } | null
   endReason: EndReason | null
@@ -160,6 +190,16 @@ interface OutgoingTransfer {
   offset: number
   cancelled: boolean
 }
+interface GroupLink {
+  id: string
+  pc: RTCPeerConnection
+  dc: RTCDataChannel | null
+  pendingIce: RTCIceCandidateInit[]
+  incoming: IncomingTransfer | null
+  queue: OutgoingTransfer[]
+  sending: OutgoingTransfer | null
+  lastSeen: number
+}
 interface IncomingTransfer {
   id: string
   chunks: ArrayBuffer[]
@@ -181,6 +221,12 @@ export class ShareHatSession {
   private pendingIce: RTCIceCandidateInit[] = []
   private listeners = new Set<Listener>()
   private token = ""
+  private links = new Map<string, GroupLink>()
+  private earlyIce = new Map<string, RTCIceCandidateInit[]>()
+  private selfId = ""
+  private gHeartbeat: ReturnType<typeof setInterval> | null = null
+  private memberTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private gProgress = new Map<string, Map<string, number>>()
   private lastNudge = 0
   private lastNudgeIn = 0
   private myActivity: Activity | null = null
@@ -215,6 +261,9 @@ export class ShareHatSession {
     prefs: loadPrefs(),
     drafts: [],
     nudgedAt: 0,
+    group: false,
+    members: [],
+    locked: false,
     items: [],
     joinError: null,
     endReason: null,
@@ -412,9 +461,50 @@ export class ShareHatSession {
       document.addEventListener("visibilitychange", this.onVisible)
     }
 
+    // ── Group rooms ──
+    socket.on("room-group", () => this.set({ group: true, members: [], locked: false }))
+    socket.on("group-joined", (info: { roomCode: string; expiresAt?: number; token: string; you: string; members: string[]; hostId: string | null; locked?: boolean; resumed?: boolean }) => {
+      if (this.pendingJoin && info.roomCode === this.pendingJoin && this.ownRoom) socket.emit("end-room", this.ownRoom)
+      if (this.pendingJoin === info.roomCode) this.ownRoom = ""
+      this.pendingJoin = null
+      this.restoring = false
+      this.token = info.token
+      this.selfId = info.you
+      this.gCloseAll()
+      const keep = new Map(this.state.members.map((m) => [m.id, m]))
+      const members: Member[] = info.members.map((id) => keep.get(id) ?? { id, profile: null, device: null, activity: null, away: false, online: false })
+      this.set({
+        group: true,
+        role: info.hostId === info.you ? "host" : "guest",
+        roomCode: info.roomCode,
+        expiresAt: info.expiresAt ?? this.state.expiresAt,
+        joinError: null,
+        joiningCode: "",
+        locked: !!info.locked,
+        members,
+        status: members.length ? "connecting" : "waiting",
+      })
+      if (members.length) this.armWatchdog()
+      this.startGroupHeartbeat()
+    })
+    socket.on("member-joined", ({ id }: { id: string }) => {
+      if (!this.state.group || id === this.selfId) return
+      if (!this.state.members.some((m) => m.id === id)) this.set({ members: [...this.state.members, { id, profile: null, device: null, activity: null, away: false, online: false }] })
+      void this.gLink(id, true)
+    })
+    socket.on("member-left", ({ id, removed, quiet }: { id: string; removed?: boolean; quiet?: boolean }) => {
+      const m = this.state.members.find((x) => x.id === id)
+      this.gClose(id)
+      this.set({ members: this.state.members.filter((x) => x.id !== id) })
+      if (m?.profile && !quiet) this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "leave", text: `${m.profile.name} ${removed ? "was removed" : "left"}` })
+      this.gStatus()
+    })
+    socket.on("g-signal", (sig: { from: string; kind: "offer" | "answer" | "ice"; data: any }) => void this.gSignal(sig.from, sig.kind, sig.data))
+    socket.on("room-locked", ({ locked }: { locked: boolean }) => this.set({ locked }))
+
     socket.on("room-ended", (info?: { code?: string; reason?: string }) => {
       if (info?.code && info.code !== this.state.roomCode) return // an old room of ours closing
-      const reason: EndReason = info?.reason === "expired" ? "expired" : info?.reason === "host-left" ? "host-left" : "ended-by-peer"
+      const reason: EndReason = info?.reason === "expired" ? "expired" : info?.reason === "host-left" ? "host-left" : info?.reason === "removed" ? "removed" : "ended-by-peer"
       this.endLocally(reason)
     })
   }
@@ -482,6 +572,13 @@ export class ShareHatSession {
   /** Take our seat in the room again. If our direct channel still works, keep it; otherwise ask for a new one. */
   private resume() {
     if (!this.token || !this.state.roomCode) return
+    if (this.state.group) {
+      this.gCloseAll()
+      this.set({ status: "connecting" })
+      this.armWatchdog()
+      this.socket?.emit("resume-room", { code: this.state.roomCode, token: this.token, renegotiate: true })
+      return
+    }
     const alive = this.dc?.readyState === "open" && this.state.status === "connected"
     if (!alive) {
       this.teardownPeer(true)
@@ -502,7 +599,24 @@ export class ShareHatSession {
     this.set({ status: "waiting", route: null, peerLeft: name, peerAway: false })
   }
 
+  /** Turn our waiting 1-to-1 room into a group room (up to 5 devices). */
+  makeGroup() {
+    if (this.state.role === "host" && this.state.roomCode && !this.state.group && this.state.status === "waiting") this.socket?.emit("make-group", this.state.roomCode)
+  }
+  lockRoom(locked: boolean) {
+    if (this.state.group && this.state.role === "host") this.socket?.emit("lock-room", { code: this.state.roomCode, locked })
+  }
+  removeMember(id: string) {
+    if (this.state.group && this.state.role === "host") this.socket?.emit("kick", { code: this.state.roomCode, id })
+  }
+
   endSession() {
+    // In a group, only the creator ends it for everyone; others just leave.
+    if (this.state.group && this.state.role !== "host") {
+      this.socket?.emit("leave-room", this.state.roomCode)
+      this.endLocally("you-ended")
+      return
+    }
     if (this.state.roomCode) this.socket?.emit("end-room", this.state.roomCode)
     this.ownRoom = ""
     this.endLocally("you-ended")
@@ -518,17 +632,18 @@ export class ShareHatSession {
   sendText(raw: string, opts?: { otp?: boolean }) {
     const text = raw.trim()
     if (!text) return
-    const open = this.dc?.readyState === "open"
+    const open = this.isOpen()
     const otp = !!opts?.otp && isOtp(text)
     const item: TextItem = { kind: "text", id: uid(), dir: "out", text: otp ? otpDigits(text) : text, ts: Date.now(), state: open ? "delivered" : "queued", otp: otp || undefined }
     this.push(item)
-    if (open) this.dc!.send(JSON.stringify({ type: "text", id: item.id, text: item.text, otp: otp || undefined }))
+    if (open) this.send({ type: "text", id: item.id, text: item.text, otp: otp || undefined })
   }
 
   /** Returns an error message for the UI, or null when accepted. */
   sendFile(file: File): string | null {
     if (file.size > MAX_FILE_SIZE) return `${file.name} is ${formatBytes(file.size)}. The limit is 2 GB per file.`
     if (this.state.status !== "connected") return "Files send once a device is connected. Text you type is queued."
+    if (this.state.group) return this.gSendFile(file)
     const t: OutgoingTransfer = { id: uid(), file, offset: 0, cancelled: false }
     this.push({
       kind: "file",
@@ -560,10 +675,10 @@ export class ShareHatSession {
   }
   /** Shake the other person's screen (at most once every 4 s). */
   nudge(): boolean {
-    if (this.dc?.readyState !== "open" || Date.now() - this.lastNudge < 4000) return false
+    if (!this.isOpen() || Date.now() - this.lastNudge < 4000) return false
     this.lastNudge = Date.now()
     this.send({ type: "nudge" })
-    this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "info", text: `You nudged ${this.state.peerProfile?.name ?? "them"}` })
+    this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "info", text: `You nudged ${this.state.group ? "everyone" : this.state.peerProfile?.name ?? "them"}` })
     return true
   }
 
@@ -571,7 +686,7 @@ export class ShareHatSession {
   sendSecret(raw: string, ttl: 30 | 60): string | null {
     const text = raw.trim()
     if (!text) return null
-    if (this.dc?.readyState !== "open") return "Secrets send only while connected, so they’re never stored."
+    if (!this.isOpen()) return "Secrets send only while connected, so they’re never stored."
     const id = uid()
     this.push({ kind: "secret", id, dir: "out", ts: Date.now(), ttl, state: "sealed" })
     this.send({ type: "secret", id, text: text.slice(0, 2000), ttl })
@@ -626,6 +741,15 @@ export class ShareHatSession {
   }
 
   cancelTransfer(id: string) {
+    if (this.state.group) {
+      for (const l of this.links.values()) {
+        l.queue = l.queue.filter((t) => t.id !== id)
+        if (l.sending?.id === id) l.sending.cancelled = true
+      }
+      this.broadcast({ type: "file-cancel", transferId: id })
+      this.updateItem<FileItem>(id, { state: "cancelled" })
+      return
+    }
     const q = this.sendQueue.findIndex((t) => t.id === id)
     if (q >= 0) {
       this.sendQueue.splice(q, 1)
@@ -698,12 +822,17 @@ export class ShareHatSession {
     this.send(msg)
   }
   private send(msg: Record<string, unknown>) {
+    if (this.state.group) return this.broadcast(msg)
     if (this.dc?.readyState !== "open") return
     try {
       this.dc.send(JSON.stringify(msg))
     } catch {
       /* closed */
     }
+  }
+  /** A direct channel is open (to the peer, or to anyone in a group). */
+  private isOpen() {
+    return this.state.group ? [...this.links.values()].some((l) => l.dc?.readyState === "open") : this.dc?.readyState === "open"
   }
   private setPeerActivity(a: Activity | null) {
     if (this.activityTimer) clearTimeout(this.activityTimer)
@@ -1043,6 +1172,363 @@ export class ShareHatSession {
     }
   }
 
+  // ───────────────────────── group rooms (full mesh) ─────────────────────────
+  private broadcast(msg: Record<string, unknown>) {
+    const data = JSON.stringify(msg)
+    for (const l of this.links.values()) {
+      if (l.dc?.readyState !== "open") continue
+      try {
+        l.dc.send(data)
+      } catch {
+        /* closed */
+      }
+    }
+  }
+  private updateMember(id: string, patch: Partial<Member>) {
+    if (!this.state.members.some((m) => m.id === id)) return
+    this.set({ members: this.state.members.map((m) => (m.id === id ? { ...m, ...patch } : m)) })
+  }
+  private gStatus() {
+    if (!this.state.group || this.state.status === "ended") return
+    const anyOpen = this.isOpen()
+    if (anyOpen && this.state.status !== "connected") this.set({ status: "connected", everConnected: true })
+    if (!anyOpen && this.state.status === "connected") this.set({ status: "waiting" })
+  }
+
+  /** Open a direct channel to one member. The member already in the room makes the offer. */
+  private async gLink(id: string, initiator: boolean): Promise<GroupLink> {
+    this.gClose(id)
+    const pc = new RTCPeerConnection(await this.fetchIce())
+    const link: GroupLink = { id, pc, dc: null, pendingIce: this.earlyIce.get(id) ?? [], incoming: null, queue: [], sending: null, lastSeen: Date.now() }
+    this.earlyIce.delete(id)
+    this.links.set(id, link)
+    pc.onicecandidate = (e) => {
+      if (e.candidate) this.socket?.emit("g-signal", { roomCode: this.state.roomCode, to: id, kind: "ice", data: e.candidate.toJSON() })
+    }
+    pc.onconnectionstatechange = () => {
+      if (this.links.get(id)?.pc === pc && pc.connectionState === "failed") this.gDrop(id)
+    }
+    if (initiator) {
+      try {
+        this.gChannel(link, pc.createDataChannel("sharehat", { ordered: true }))
+        const offer = await pc.createOffer()
+        await pc.setLocalDescription(offer)
+        this.socket?.emit("g-signal", { roomCode: this.state.roomCode, to: id, kind: "offer", data: { type: offer.type, sdp: offer.sdp } })
+      } catch {
+        this.gDrop(id)
+      }
+    } else {
+      pc.ondatachannel = (e) => this.gChannel(link, e.channel)
+    }
+    return link
+  }
+
+  private async gSignal(from: string, kind: "offer" | "answer" | "ice", data: any) {
+    if (!this.state.group) return
+    try {
+      if (kind === "offer") {
+        const link = await this.gLink(from, false)
+        await link.pc.setRemoteDescription(data)
+        const answer = await link.pc.createAnswer()
+        await link.pc.setLocalDescription(answer)
+        this.socket?.emit("g-signal", { roomCode: this.state.roomCode, to: from, kind: "answer", data: { type: answer.type, sdp: answer.sdp } })
+        await this.gFlushIce(link)
+        return
+      }
+      const link = this.links.get(from)
+      if (!link) {
+        if (kind === "ice") this.earlyIce.set(from, [...(this.earlyIce.get(from) ?? []), data])
+        return
+      }
+      if (kind === "answer") {
+        await link.pc.setRemoteDescription(data)
+        await this.gFlushIce(link)
+      } else if (link.pc.remoteDescription) await link.pc.addIceCandidate(data).catch(() => {})
+      else link.pendingIce.push(data)
+    } catch {
+      this.gDrop(from)
+    }
+  }
+  private async gFlushIce(link: GroupLink) {
+    const list = link.pendingIce
+    link.pendingIce = []
+    for (const c of list) await link.pc.addIceCandidate(c).catch(() => {})
+  }
+
+  private gChannel(link: GroupLink, dc: RTCDataChannel) {
+    link.dc = dc
+    dc.binaryType = "arraybuffer"
+    dc.bufferedAmountLowThreshold = BUFFER_LOW
+    dc.onopen = () => {
+      if (this.links.get(link.id) !== link) return
+      link.lastSeen = Date.now()
+      this.clearWatchdog()
+      this.updateMember(link.id, { online: true })
+      this.set({ status: "connected", everConnected: true, peerLeft: null })
+      dc.send(JSON.stringify({ type: "hello", device: describeThisDevice(), profile: myProfile() }))
+      if (this.meAway) dc.send(JSON.stringify({ type: "presence", away: true }))
+      // Messages typed before anyone joined go out on the first open channel.
+      const queued = this.state.items.filter((i): i is TextItem => i.kind === "text" && i.state === "queued")
+      if (queued.length) {
+        for (const q of queued) dc.send(JSON.stringify({ type: "text", id: q.id, text: q.text, otp: q.otp || undefined }))
+        const ids = new Set(queued.map((q) => q.id))
+        this.set({ items: this.state.items.map((i) => (ids.has(i.id) ? { ...i, state: "delivered" } : i)) as TimelineItem[] })
+      }
+      this.gPump(link)
+    }
+    dc.onclose = () => {
+      if (this.links.get(link.id) === link) this.gDrop(link.id)
+    }
+    dc.onmessage = (e) => {
+      link.lastSeen = Date.now()
+      this.gMessage(link, e.data)
+    }
+  }
+
+  /** A member's channel broke. Keep them in the list (the server says when they really leave) and try again. */
+  private gDrop(id: string) {
+    const was = this.links.get(id)
+    if (!was) return
+    this.gClose(id)
+    this.updateMember(id, { online: false, activity: null })
+    this.gStatus()
+    // One side re-offers, picked the same way on both devices.
+    setTimeout(() => {
+      if (this.state.group && this.state.members.some((m) => m.id === id) && !this.links.has(id) && this.selfId < id) void this.gLink(id, true)
+    }, 1500)
+  }
+  private gClose(id: string) {
+    const l = this.links.get(id)
+    if (!l) return
+    this.links.delete(id)
+    const failed = new Set<string>()
+    if (l.incoming) failed.add(l.incoming.id)
+    if (l.dc) {
+      l.dc.onopen = l.dc.onclose = l.dc.onmessage = null
+      try {
+        l.dc.close()
+      } catch {
+        /* ignore */
+      }
+    }
+    l.pc.onicecandidate = l.pc.onconnectionstatechange = l.pc.ondatachannel = null
+    try {
+      l.pc.close()
+    } catch {
+      /* ignore */
+    }
+    // Outgoing copies for this member are dropped; the file still completes for everyone else.
+    for (const t of [l.sending, ...l.queue]) if (t) this.gCopyDone(t.id, null)
+    if (failed.size) this.set({ items: this.state.items.map((i) => (failed.has(i.id) ? { ...i, state: "failed" } : i)) as TimelineItem[] })
+  }
+  private gCloseAll() {
+    for (const id of [...this.links.keys()]) this.gClose(id)
+    this.earlyIce.clear()
+    if (this.gHeartbeat) clearInterval(this.gHeartbeat)
+    this.gHeartbeat = null
+  }
+  private startGroupHeartbeat() {
+    if (this.gHeartbeat) clearInterval(this.gHeartbeat)
+    this.gHeartbeat = setInterval(() => {
+      for (const l of [...this.links.values()]) {
+        if (l.dc?.readyState !== "open") continue
+        try {
+          l.dc.send(JSON.stringify({ type: "ping" }))
+        } catch {
+          /* closed */
+        }
+        if (Date.now() - l.lastSeen > HEARTBEAT_DEAD_MS) this.gDrop(l.id)
+      }
+    }, HEARTBEAT_MS)
+  }
+  private setMemberActivity(id: string, a: Activity | null) {
+    const t = this.memberTimers.get(id)
+    if (t) clearTimeout(t)
+    if (a) this.memberTimers.set(id, setTimeout(() => this.updateMember(id, { activity: null }), ACTIVITY_EXPIRE_MS))
+    this.updateMember(id, { activity: a })
+  }
+
+  private gMessage(link: GroupLink, payload: unknown) {
+    const from = link.id
+    const member = () => this.state.members.find((m) => m.id === from)
+    if (payload instanceof ArrayBuffer) {
+      const t = link.incoming
+      if (!t) return
+      t.chunks.push(payload)
+      t.received += payload.byteLength
+      this.emitProgress(t.id, t.received, t.size)
+      if (t.endSeen && t.received >= t.size) this.gCompleteIncoming(link)
+      return
+    }
+    if (typeof payload !== "string") return
+    let msg: any
+    try {
+      msg = JSON.parse(payload)
+    } catch {
+      return
+    }
+    const send = (m: Record<string, unknown>) => {
+      try {
+        link.dc?.send(JSON.stringify(m))
+      } catch {
+        /* closed */
+      }
+    }
+    const findRef = (ref: string) =>
+      this.state.items.find((i) => (i.kind === "text" || i.kind === "file" || i.kind === "secret") && ((i.dir === "out" && i.id === ref) || (i.kind === "text" && i.dir === "in" && i.rid === ref) || (i.kind === "file" && i.dir === "in" && i.id === ref)))
+    switch (msg.type) {
+      case "ping":
+        return send({ type: "pong" })
+      case "pong":
+        return
+      case "hello": {
+        if (typeof msg.device !== "string") return
+        const device = msg.device.slice(0, 60)
+        const profile = sanitizeProfile(msg.profile) ?? profileFromString(device + from)
+        const first = !member()?.profile
+        this.updateMember(from, { profile, device, online: true })
+        if (first) this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "join", text: `${profile.name} joined` })
+        return
+      }
+      case "activity":
+        return this.setMemberActivity(from, msg.kind === "typing" || msg.kind === "choosing" || msg.kind === "dragging" ? msg.kind : null)
+      case "presence":
+        this.updateMember(from, { away: !!msg.away })
+        if (msg.away) this.setMemberActivity(from, null)
+        return
+      case "text":
+        if (typeof msg.text !== "string") return
+        this.setMemberActivity(from, null)
+        return this.push({ kind: "text", id: uid(), rid: typeof msg.id === "string" ? msg.id.slice(0, 40) : undefined, dir: "in", text: msg.text.slice(0, 20000), ts: Date.now(), state: "received", otp: msg.otp === true && isOtp(msg.text) ? true : undefined, from, fromProfile: member()?.profile ?? undefined })
+      case "secret":
+        if (typeof msg.text !== "string") return
+        return this.push({ kind: "secret", id: uid(), rid: typeof msg.id === "string" ? msg.id.slice(0, 40) : undefined, dir: "in", ts: Date.now(), ttl: msg.ttl === 60 ? 60 : 30, state: "sealed", text: msg.text.slice(0, 2000), from, fromProfile: member()?.profile ?? undefined })
+      case "secret-opened":
+      case "secret-gone": {
+        const it = typeof msg.id === "string" ? this.state.items.find((i) => i.kind === "secret" && i.dir === "out" && i.id === msg.id) : undefined
+        if (it?.kind === "secret" && it.state !== "gone") this.updateItem<SecretItem>(it.id, msg.type === "secret-opened" ? (it.state === "sealed" ? { state: "open", openedAt: Date.now() } : {}) : { state: "gone" })
+        return
+      }
+      case "seen": {
+        if (!this.state.prefs.receipts || !Array.isArray(msg.ids)) return
+        const ids = new Set(msg.ids.filter((x: unknown) => typeof x === "string").slice(0, 200))
+        return this.set({ items: this.state.items.map((i) => (i.kind !== "system" && i.kind !== "secret" && i.dir === "out" && ids.has(i.id) && !i.seenBy?.includes(from) ? { ...i, seenBy: [...(i.seenBy ?? []), from] } : i)) as TimelineItem[] })
+      }
+      case "copied": {
+        const it = typeof msg.id === "string" && this.state.items.find((i) => i.kind === "text" && i.dir === "out" && i.id === msg.id)
+        if (it) this.updateItem<TextItem>(it.id, { peerCopied: true })
+        return
+      }
+      case "saved": {
+        const it = typeof msg.id === "string" && this.state.items.find((i) => i.kind === "file" && i.dir === "out" && i.id === msg.id)
+        if (it) this.updateItem<FileItem>(it.id, { peerSaved: true })
+        return
+      }
+      case "react": {
+        if (typeof msg.ref !== "string") return
+        const it = findRef(msg.ref)
+        if (!it || (it.kind !== "text" && it.kind !== "file")) return
+        const emoji = typeof msg.emoji === "string" && REACTIONS.includes(msg.emoji) ? msg.emoji : undefined
+        const reactions = { ...(it.reactions ?? {}) }
+        if (emoji) reactions[from] = emoji
+        else delete reactions[from]
+        return this.updateItem<TextItem | FileItem>(it.id, { reactions })
+      }
+      case "nudge":
+        if (Date.now() - this.lastNudgeIn < 2000) return
+        this.lastNudgeIn = Date.now()
+        this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "info", text: `${member()?.profile?.name ?? "Someone"} nudged you` })
+        this.set({ nudgedAt: Date.now() })
+        if ("vibrate" in navigator) navigator.vibrate?.([90, 50, 90, 50, 140])
+        return
+      case "file-start": {
+        const t: IncomingTransfer = { id: String(msg.transferId).slice(0, 40), chunks: [], received: 0, size: Number(msg.size) || 0, name: String(msg.name || "file").slice(0, 200), mime: String(msg.mimeType || ""), endSeen: false }
+        link.incoming = t
+        return this.push({ kind: "file", id: t.id, dir: "in", name: t.name, size: t.size, mime: t.mime, ts: Date.now(), state: "receiving", bytes: 0, bytesPerSec: 0, from, fromProfile: member()?.profile ?? undefined })
+      }
+      case "file-end":
+        if (link.incoming?.id !== String(msg.transferId)) return
+        link.incoming.endSeen = true
+        if (link.incoming.received >= link.incoming.size) this.gCompleteIncoming(link)
+        return
+      case "file-cancel":
+        if (link.incoming?.id === String(msg.transferId)) {
+          this.updateItem<FileItem>(link.incoming.id, { state: "cancelled" })
+          link.incoming = null
+        }
+        return
+    }
+  }
+  private gCompleteIncoming(link: GroupLink) {
+    const t = link.incoming
+    if (!t) return
+    link.incoming = null
+    const url = URL.createObjectURL(new Blob(t.chunks, { type: t.mime || "application/octet-stream" }))
+    this.updateItem<FileItem>(t.id, { state: "done", bytes: t.size, url })
+  }
+
+  /** A file to everyone: one copy per member, each on its own channel. */
+  private gSendFile(file: File): string | null {
+    const open = [...this.links.values()].filter((l) => l.dc?.readyState === "open")
+    if (!open.length) return "Files send once someone has joined."
+    const id = uid()
+    this.push({ kind: "file", id, dir: "out", name: file.name, size: file.size, mime: file.type, ts: Date.now(), state: "sending", bytes: 0, bytesPerSec: 0, targets: open.length, deliveredTo: [] })
+    this.gProgress.set(id, new Map(open.map((l) => [l.id, 0])))
+    this.gBlobs.set(id, URL.createObjectURL(file))
+    for (const l of open) {
+      l.queue.push({ id, file, offset: 0, cancelled: false })
+      this.gPump(l)
+    }
+    return null
+  }
+  private gPump(link: GroupLink) {
+    if (link.sending || !link.queue.length || link.dc?.readyState !== "open") return
+    const t = link.queue.shift()!
+    link.sending = t
+    link.dc.send(JSON.stringify({ type: "file-start", transferId: t.id, name: t.file.name, size: t.file.size, mimeType: t.file.type }))
+    void this.gChunks(link, t)
+  }
+  private async gChunks(link: GroupLink, t: OutgoingTransfer) {
+    const dc = link.dc
+    const started = Date.now()
+    while (!t.cancelled && t.offset < t.file.size) {
+      if (!dc || dc.readyState !== "open" || this.links.get(link.id) !== link) return
+      if (dc.bufferedAmount > BUFFER_HIGH) {
+        await new Promise<void>((resolve) => dc.addEventListener("bufferedamountlow", () => resolve(), { once: true }))
+        continue
+      }
+      const slice = await t.file.slice(t.offset, t.offset + CHUNK_SIZE).arrayBuffer()
+      if (t.cancelled || dc.readyState !== "open") return
+      dc.send(slice)
+      t.offset += slice.byteLength
+      const per = this.gProgress.get(t.id)
+      if (per) {
+        per.set(link.id, t.offset)
+        const sum = [...per.values()].reduce((a, b) => a + b, 0)
+        this.emitProgress(t.id, Math.round(sum / per.size), t.file.size, started)
+      }
+    }
+    if (t.cancelled) return
+    dc?.send(JSON.stringify({ type: "file-end", transferId: t.id }))
+    link.sending = null
+    this.gCopyDone(t.id, link.id)
+    this.gPump(link)
+  }
+  /** One member's copy finished (memberId) or was dropped (null). Done when every copy is accounted for. */
+  private gCopyDone(id: string, memberId: string | null) {
+    const it = this.state.items.find((i) => i.id === id)
+    if (!it || it.kind !== "file" || it.dir !== "out" || it.state !== "sending") return
+    const deliveredTo = memberId ? [...(it.deliveredTo ?? []), memberId] : it.deliveredTo ?? []
+    const targets = memberId ? it.targets ?? 1 : Math.max(deliveredTo.length, (it.targets ?? 1) - 1)
+    const per = this.gProgress.get(id)
+    if (memberId === null && per) per.delete([...per.keys()].find((k) => !this.links.has(k)) ?? "")
+    if (deliveredTo.length >= targets) {
+      this.gProgress.delete(id)
+      this.updateItem<FileItem>(id, { deliveredTo, targets, state: deliveredTo.length ? "done" : "failed", bytes: it.size, url: this.gBlobs.get(id) })
+    } else this.updateItem<FileItem>(id, { deliveredTo, targets })
+  }
+  private gBlobs = new Map<string, string>()
+
   // ───────────────────────── helpers ─────────────────────────────────────────
   private armWatchdog() {
     this.clearWatchdog()
@@ -1087,6 +1573,8 @@ export class ShareHatSession {
   }
 
   private resetForNewRoom() {
+    this.gCloseAll()
+    this.set({ group: false, members: [], locked: false })
     this.token = ""
     clearSeat()
     this.teardownPeer()
@@ -1095,6 +1583,7 @@ export class ShareHatSession {
   }
 
   private endLocally(reason: EndReason) {
+    this.gCloseAll()
     this.teardownPeer(true)
     this.pendingJoin = null
     this.ownRoom = ""

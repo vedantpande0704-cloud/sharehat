@@ -4,7 +4,7 @@ import { ArrowDownIcon, CheckCheckIcon, CheckIcon, CopyIcon, DownloadIcon, Rotat
 import { FileTypeIcon } from "./FileTypeIcon"
 import { Avatar } from "./Avatar"
 import { Shape } from "./Shapes"
-import { REACTIONS, type Activity, type SecretItem } from "@/session/engine"
+import { REACTIONS, type Activity, type Member, type SecretItem } from "@/session/engine"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { EyeIcon, KeyRoundIcon, ShieldCheckIcon, SmilePlusIcon } from "lucide-react"
 import type { Profile } from "@/lib/identity"
@@ -28,7 +28,10 @@ const pop = { type: "spring", stiffness: 520, damping: 30, mass: 0.7 } as const
  * files show a ring around their icon, and a "jump to latest" button with an unread count appears when
  * you've scrolled up. New arrivals are announced once to screen readers.
  */
-export function Conversation({ items, engine, filter = "all", empty, dense, me, peer, activity, receipts = true }: { items: TimelineItem[]; engine: ShareHatSession; filter?: Filter; empty?: React.ReactNode; dense?: boolean; me?: Profile; peer?: Profile | null; activity?: Activity | null; receipts?: boolean }) {
+export function Conversation({ items: rawItems, engine, filter = "all", empty, dense, me, peer, activity, receipts = true, members }: { items: TimelineItem[]; engine: ShareHatSession; filter?: Filter; empty?: React.ReactNode; dense?: boolean; me?: Profile; peer?: Profile | null; activity?: Activity | null; receipts?: boolean; members?: Member[] }) {
+  // Groups: an outgoing item counts as seen once everyone online has seen it.
+  const online = members ? Math.max(1, members.filter((m) => m.online).length) : 0
+  const items = members ? rawItems.map((i) => (i.kind !== "system" && i.kind !== "secret" && i.dir === "out" && i.seenBy?.length ? { ...i, seen: i.seenBy.length >= online } : i)) : rawItems
   const end = useRef<HTMLDivElement>(null)
   const [atBottom, setAtBottom] = useState(true)
   const [unread, setUnread] = useState(0)
@@ -100,14 +103,14 @@ export function Conversation({ items, engine, filter = "all", empty, dense, me, 
             <AnimatePresence initial={false}>
               {shown.map((it, i) => {
                 const render = (extra?: React.ReactNode) =>
-                  it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} extra={extra} /> : it.kind === "secret" ? <SecretBubble item={it} engine={engine} peerName={peer?.name} /> : <FileCard item={it} engine={engine} dense={dense} extra={extra} />
+                  it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} extra={extra} /> : it.kind === "secret" ? <SecretBubble item={it} engine={engine} peerName={it.fromProfile?.name ?? peer?.name} /> : <FileCard item={it} engine={engine} dense={dense} extra={extra} />
                 const body = render()
                 if (it.kind === "system" || !me) return <Row key={it.id} item={it}>{body}</Row>
                 const prev = shown[i - 1]
                 const next = shown[i + 1]
-                const same = (o?: TimelineItem) => !!o && o.kind !== "system" && o.dir === it.dir
+                const same = (o?: TimelineItem) => !!o && o.kind !== "system" && o.dir === it.dir && (o.dir === "out" || o.from === it.from)
                 const out = it.dir === "out"
-                const who = out ? me : peer ?? null
+                const who = out ? me : it.fromProfile ?? members?.find((m) => m.id === it.from)?.profile ?? peer ?? null
                 return (
                   <Row key={it.id} item={it} tight={same(prev)}>
                     <div className={cn("flex items-end gap-2", out && "flex-row-reverse")}>
@@ -345,10 +348,10 @@ function FileCard({ item, engine, dense, extra }: { item: FileItem; engine: Shar
       break
     case "sending":
     case "receiving":
-      meta = `${pct}% · ${formatBytes(item.bytes)} of ${formatBytes(item.size)}${left !== null ? ` · ${left < 60 ? `${left} s` : `${Math.ceil(left / 60)} min`} left` : ""}`
+      meta = `${pct}% · ${formatBytes(item.bytes)} of ${formatBytes(item.size)}${item.targets && item.targets > 1 ? ` · ${item.deliveredTo?.length ?? 0} of ${item.targets} done` : ""}${left !== null ? ` · ${left < 60 ? `${left} s` : `${Math.ceil(left / 60)} min`} left` : ""}`
       break
     case "done":
-      meta = `${out ? "Sent" : "Received"} · ${formatBytes(item.size)} · ${time(item.ts)}`
+      meta = `${out ? (item.targets && item.targets > 1 ? `Sent to ${item.deliveredTo?.length ?? item.targets}` : "Sent") : "Received"} · ${formatBytes(item.size)} · ${time(item.ts)}`
       break
     case "cancelled":
       meta = `Cancelled · ${formatBytes(item.size)}`
@@ -590,7 +593,7 @@ function Reactable({ item, engine, out, children }: { item: TextItem | FileItem;
     document.addEventListener("keydown", esc)
     return () => (document.removeEventListener("pointerdown", close), document.removeEventListener("keydown", esc))
   }, [open])
-  const chips = [item.myReaction, item.peerReaction].filter(Boolean) as string[]
+  const chips = [item.myReaction, item.peerReaction, ...Object.values(item.reactions ?? {})].filter(Boolean) as string[]
   const grouped = chips.reduce<Record<string, number>>((a, e) => ((a[e] = (a[e] ?? 0) + 1), a), {})
   const cancel = () => press.current && clearTimeout(press.current)
   const button = (

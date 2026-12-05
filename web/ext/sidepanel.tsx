@@ -79,7 +79,7 @@ function SidePanel({ initial }: { initial: ExtSettings }) {
   }, [state.status])
   useEffect(() => {
     if (!state.endReason) return
-    const msg = { expired: "The room closed after 30 minutes", "ended-by-peer": "The other device ended the session", "host-left": "The other device closed ShareHat", "you-ended": "Session ended" }[state.endReason]
+    const msg = { expired: "The room closed after 30 minutes", "ended-by-peer": "The other device ended the session", "host-left": "The other device closed ShareHat", "you-ended": "Session ended", removed: "You were removed from the group" }[state.endReason]
     toast(msg, { description: "A fresh code is ready." })
     setTab("connect")
   }, [state.endReason])

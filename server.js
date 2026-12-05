@@ -175,6 +175,7 @@ function closeRoom(code, reason) {
 // ── ROOM CODE PROTOCOL ───────────────────────────────────────────────────────
 const ROOM_CODE_MAX   = 10;
 const HOST_GRACE_MS   = 2 * 60 * 1000; // how long a dropped host can come back
+const GROUP_MAX       = 5;             // devices in a group room
 const ROOM_CODE_REGEX = /^[A-Z0-9]{3,10}$/;
 
 function generateRoomCode() {
@@ -251,9 +252,22 @@ io.on('connection', (socket) => {
       const closed = closedRooms.get(code);
       return fail(closed ? closed.reason : 'not-found', code);
     }
+    if (room.group) {
+      if (room.members.has(socket.id)) return fail('own-room', code);
+      if (room.locked)                 return fail('locked', code);
+      if (room.members.size >= GROUP_MAX) return fail('full', code);
+      const token = crypto.randomBytes(16).toString('hex');
+      const existing = [...room.members.keys()];
+      room.members.set(socket.id, token);
+      room.seats.add(token);
+      socket.join(code);
+      socket.emit('group-joined', { roomCode: code, expiresAt: room.expiresAt, token, you: socket.id, members: existing, hostId: room.hostId, locked: room.locked, max: GROUP_MAX });
+      socket.to(code).emit('member-joined', { id: socket.id });
+      return;
+    }
     if (room.peerId)               return fail('full', code);     // 2-device cap
     if (socket.id === room.hostId) return fail('own-room', code); // Can't join your own room
-    if (!room.hostId)              return fail('not-found', code); // host is away
+    if (!room.hostId && !room.group) return fail('not-found', code); // host is away
 
     room.peerId = socket.id;
     room.peerToken = crypto.randomBytes(16).toString('hex');
@@ -277,6 +291,25 @@ io.on('connection', (socket) => {
       const closed = closedRooms.get(code);
       return socket.emit('resume-failed', { code, reason: closed ? closed.reason : 'not-found' });
     }
+    if (room.group) {
+      let oldId = null;
+      for (const [sid, t] of room.members) if (t === token) oldId = sid;
+      const isHost = token === room.hostToken;
+      if (!room.seats.has(token)) return socket.emit('resume-failed', { code, reason: 'not-found' });
+      if (oldId && oldId !== socket.id) {
+        room.members.delete(oldId);
+        socket.to(code).emit('member-left', { id: oldId, quiet: true });
+      }
+      if (!oldId && room.members.size >= GROUP_MAX) return socket.emit('resume-failed', { code, reason: 'full' });
+      room.members.set(socket.id, token);
+      if (isHost) room.hostId = socket.id;
+      if (room.hostGrace) { clearTimeout(room.hostGrace); room.hostGrace = null; }
+      socket.join(code);
+      const existing = [...room.members.keys()].filter((id) => id !== socket.id);
+      socket.emit('group-joined', { roomCode: code, expiresAt: room.expiresAt, token, you: socket.id, members: existing, hostId: room.hostId, locked: room.locked, max: GROUP_MAX, resumed: true });
+      socket.to(code).emit('member-joined', { id: socket.id });
+      return;
+    }
     let other;
     if (token === room.hostToken) {
       room.hostId = socket.id;
@@ -299,6 +332,61 @@ io.on('connection', (socket) => {
     } else {
       socket.emit('room-resumed', info);
     }
+  });
+
+  // ── Group rooms (up to 5 devices, full mesh) ───────────────────────────────
+  // A 1-to-1 room the host hasn't shared yet can become a group.
+  socket.on('make-group', (code) => {
+    const room = typeof code === 'string' && rooms.get(code);
+    if (!room || room.hostId !== socket.id || room.peerId || room.group) return;
+    room.group = true;
+    room.locked = false;
+    room.members = new Map([[socket.id, room.hostToken]]);
+    room.seats = new Set([room.hostToken]); // every token issued in this room, so dropped devices can come back
+    socket.emit('room-group', { roomCode: code, max: GROUP_MAX });
+  });
+
+  socket.on('g-signal', (payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const { roomCode, to, kind, data } = payload;
+    if (typeof roomCode !== 'string' || typeof to !== 'string' || !['offer', 'answer', 'ice'].includes(kind)) return;
+    if (!signalingLimiter.isAllowed(socket.id)) return;
+    const room = rooms.get(roomCode);
+    if (!room || !room.group || !room.members.has(socket.id) || !room.members.has(to)) return;
+    if (kind !== 'ice' && (!data || typeof data.sdp !== 'string' || data.sdp.length > 65536)) return;
+    if (kind === 'ice' && (!data || typeof data !== 'object' || (data.candidate && String(data.candidate).length > 2048))) return;
+    io.to(to).emit('g-signal', { from: socket.id, kind, data });
+  });
+
+  socket.on('lock-room', (payload) => {
+    const room = payload && typeof payload.code === 'string' && rooms.get(payload.code);
+    if (!room || !room.group || room.hostId !== socket.id) return;
+    room.locked = !!payload.locked;
+    io.to(payload.code).emit('room-locked', { locked: room.locked });
+  });
+
+  socket.on('kick', (payload) => {
+    const room = payload && typeof payload.code === 'string' && rooms.get(payload.code);
+    if (!room || !room.group || room.hostId !== socket.id || payload.id === socket.id || !room.members.has(payload.id)) return;
+    room.seats.delete(room.members.get(payload.id));
+    room.members.delete(payload.id);
+    const target = io.sockets.sockets.get(payload.id);
+    if (target) {
+      target.emit('room-ended', { code: payload.code, reason: 'removed' });
+      target.leave(payload.code);
+    }
+    io.to(payload.code).emit('member-left', { id: payload.id, removed: true });
+  });
+
+  socket.on('leave-room', (code) => {
+    const room = typeof code === 'string' && rooms.get(code);
+    if (!room || !room.group || !room.members.has(socket.id)) return;
+    room.seats.delete(room.members.get(socket.id));
+    room.members.delete(socket.id);
+    socket.leave(code);
+    socket.to(code).emit('member-left', { id: socket.id });
+    if (room.hostId === socket.id) room.hostId = null;
+    if (room.members.size === 0) closeRoom(code, 'ended');
   });
 
   // ── WebRTC Signaling (Strict Authorization & Structure Validation) ─────────
@@ -389,6 +477,17 @@ io.on('connection', (socket) => {
       const room = rooms.get(roomCode);
       if (!room) return;
 
+      if (room.group) {
+        if (!room.members.has(socket.id)) return;
+        room.members.delete(socket.id);
+        socket.to(roomCode).emit('member-left', { id: socket.id, dropped: true });
+        // Keep the seat token for a while so the same device can come back.
+        room.members.size === 0 && (room.hostGrace = setTimeout(() => {
+          if (rooms.get(roomCode) === room && room.members.size === 0) closeRoom(roomCode, 'ended');
+        }, HOST_GRACE_MS));
+        if (room.hostId === socket.id) room.hostId = null;
+        return;
+      }
       if (room.hostId === socket.id) {
         // Host dropped. Phones sleep and networks switch, so hold the room for a while before closing it.
         room.hostId = null;
