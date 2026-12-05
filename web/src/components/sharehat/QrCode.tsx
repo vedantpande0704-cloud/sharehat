@@ -17,7 +17,7 @@ export function QrCode({ value, className }: { value: string; className?: string
       <div
         role="img"
         aria-label="QR code for the invite link"
-        className={cn("aspect-square rounded-xl bg-white p-3 [&>svg]:size-full", !svg && "animate-pulse")}
+        className={cn("keep-white aspect-square rounded-xl bg-white p-3 [&>svg]:size-full", !svg && "animate-pulse")}
         // qrcode's own SVG output for our invite URL, not user HTML
         dangerouslySetInnerHTML={{ __html: svg }}
       />

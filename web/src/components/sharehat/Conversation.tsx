@@ -296,7 +296,7 @@ function PlainBubble({ item, engine, dense, extra }: { item: TextItem; engine: S
           out
             ? queued
               ? "rounded-[20px] rounded-br-md border border-dashed border-sky-foreground/30 bg-sky text-sky-foreground"
-              : "rounded-[20px] rounded-br-md bg-primary text-primary-foreground"
+              : "rounded-[20px] rounded-br-md bg-[#111] text-white"
             : "rounded-[20px] rounded-bl-md bg-muted",
           flash && "ring-2 ring-mint-strong/50"
         )}
@@ -358,7 +358,7 @@ function FileCard({ item, engine, dense, extra }: { item: FileItem; engine: Shar
   const live = item.state === "sending" || item.state === "receiving"
   const pct = item.size ? Math.min(100, Math.round((item.bytes / item.size) * 100)) : 100
   const left = live && item.bytesPerSec > 0 ? Math.ceil((item.size - item.bytes) / item.bytesPerSec) : null
-  const tone = item.state === "done" && out ? "bg-sky text-sky-foreground" : fileTone[item.state]
+  const tone = item.state === "done" && out ? "bg-sky text-sky-foreground" : item.paused && item.state === "failed" ? "bg-peach text-peach-foreground" : fileTone[item.state]
   const icon = dense ? 40 : 48
 
   let meta: string
@@ -377,7 +377,7 @@ function FileCard({ item, engine, dense, extra }: { item: FileItem; engine: Shar
       meta = `Cancelled · ${formatBytes(item.size)}`
       break
     default:
-      meta = `Stopped at ${pct}% · connection lost`
+      meta = item.paused ? `Paused at ${pct}% · continues when you reconnect` : `Stopped at ${pct}% · connection lost`
   }
 
   const isImage = item.mime.startsWith("image/") || fileKind(item.name, item.mime) === "image"
@@ -427,7 +427,7 @@ function FileCard({ item, engine, dense, extra }: { item: FileItem; engine: Shar
         </Button>
       )}
       <AnimatePresence>{out && item.peerSaved && <PeerTag icon={<DownloadIcon className="size-3" />} label="Saved" onCard />}</AnimatePresence>
-      {item.state === "failed" && out && (
+      {item.state === "failed" && out && !item.paused && (
         <span className="flex items-center gap-1.5 text-xs">
           <RotateCcwIcon className="size-3" /> Send it again once reconnected.
         </span>
@@ -733,7 +733,7 @@ function LinkCard({ url, out }: { url: URL; out: boolean }) {
       rel="noreferrer noopener"
       className={cn("clear-both mt-2 mb-0.5 flex w-full min-w-[220px] items-center gap-3 rounded-2xl p-2 pr-3 whitespace-normal no-underline transition hover:-translate-y-0.5", out ? "bg-white/10 text-white hover:bg-white/15" : "bg-background text-foreground shadow-xs")}
     >
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl text-lg font-semibold text-[#111] uppercase" style={{ background: tile }} aria-hidden>
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl text-lg font-semibold text-black/80 uppercase" style={{ background: tile }} aria-hidden>
         {host[0]}
       </span>
       <span className="min-w-0 flex-1">

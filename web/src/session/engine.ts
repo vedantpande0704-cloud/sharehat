@@ -1,6 +1,7 @@
 import { io, type Socket } from "socket.io-client"
 import { myProfile, profileFromString, sanitizeProfile, type Profile } from "@/lib/identity"
 import { describeThisDevice } from "@/lib/device"
+import { deviceId, loadDevices, mySide, pairIdFor, saveDevices, type KnownDevice } from "@/lib/devices"
 
 /*
  * ShareHat session engine.
@@ -77,6 +78,8 @@ export interface FileItem {
   saved?: boolean
   seen?: boolean
   peerSaved?: boolean
+  /** Interrupted by a drop; continues from where it stopped after reconnecting. */
+  paused?: boolean
   /** Groups: how many devices it's going to, and which have it. */
   targets?: number
   deliveredTo?: string[]
@@ -139,6 +142,7 @@ export interface Prefs {
   /** Alerts while ShareHat is in the background. */
   sound: boolean
   notify: boolean
+  theme: "system" | "light" | "dark"
 }
 
 export interface SessionState {
@@ -162,6 +166,12 @@ export interface SessionState {
   prefill: string
   /** When the other person last nudged us (drives the shake). */
   nudgedAt: number
+  /** Remembered devices and which are online right now. */
+  devices: (KnownDevice & { online: boolean })[]
+  /** The connected device, if it isn't remembered yet (offer "Remember this device?"). */
+  pairOffer: { pairId: string; device: string } | null
+  /** A remembered device just asked to connect (shown briefly). */
+  invitedBy: string | null
   /** Group room (up to 5 devices). */
   group: boolean
   members: Member[]
@@ -226,6 +236,8 @@ export class ShareHatSession {
   private pendingIce: RTCIceCandidateInit[] = []
   private listeners = new Set<Listener>()
   private token = ""
+  private resumable = new Map<string, File>()
+  private partials = new Map<string, IncomingTransfer>()
   private links = new Map<string, GroupLink>()
   private earlyIce = new Map<string, RTCIceCandidateInit[]>()
   private selfId = ""
@@ -270,6 +282,9 @@ export class ShareHatSession {
     group: false,
     members: [],
     locked: false,
+    devices: loadDevices().map((d) => ({ ...d, online: false })),
+    pairOffer: null,
+    invitedBy: null,
     items: [],
     joinError: null,
     endReason: null,
@@ -331,6 +346,19 @@ export class ShareHatSession {
       } else {
         socket.emit("create-room")
       }
+    })
+    socket.on("connect", () => void this.announceDevices())
+    socket.on("pair-online", ({ pairId }: { pairId: string }) => this.set({ devices: this.state.devices.map((d) => (d.pairId === pairId ? { ...d, online: true } : d)) }))
+    socket.on("pair-offline", ({ pairId }: { pairId: string }) => this.set({ devices: this.state.devices.map((d) => (d.pairId === pairId ? { ...d, online: false } : d)) }))
+    socket.on("pair-invite", ({ pairId, code }: { pairId: string; code: string }) => {
+      const d = this.state.devices.find((x) => x.pairId === pairId)
+      if (!d) return
+      // Only jump in when we're idle; otherwise just let them know.
+      if (this.state.status === "waiting" && !this.state.group && !this.state.everConnected) {
+        this.set({ invitedBy: d.name })
+        this.join(code)
+      } else this.set({ invitedBy: d.name })
+      setTimeout(() => this.set({ invitedBy: null }), 6000)
     })
     socket.on("connect_error", () => {
       if (!this.state.roomCode) this.set({ status: "offline" })
@@ -604,6 +632,41 @@ export class ShareHatSession {
     }
     this.setPeerActivity(null)
     this.set({ status: "waiting", route: null, peerLeft: name, peerAway: false })
+  }
+
+  // ── My devices ──────────────────────────────────────────────────────────
+  rememberPeer() {
+    const o = this.state.pairOffer
+    const p = this.state.peerProfile
+    if (!o || !p) return
+    this.saveDevice({ pairId: o.pairId, name: p.name, animal: p.animal, bg: p.bg, device: o.device, savedAt: Date.now() })
+    this.set({ pairOffer: null })
+  }
+  dismissPairOffer() {
+    this.set({ pairOffer: null })
+  }
+  forgetDevice(pairId: string) {
+    const list = this.state.devices.filter((d) => d.pairId !== pairId)
+    saveDevices(list)
+    this.set({ devices: list })
+    void this.announceDevices()
+  }
+  /** One tap: invite a remembered, online device into our room. */
+  connectTo(pairId: string) {
+    if (!this.state.roomCode || this.state.role !== "host" || this.state.status !== "waiting") return
+    this.socket?.emit("pair-invite", { pairId, code: this.state.roomCode })
+  }
+  private saveDevice(d: KnownDevice) {
+    const rest = this.state.devices.filter((x) => x.pairId !== d.pairId)
+    const online = this.state.devices.find((x) => x.pairId === d.pairId)?.online ?? true
+    const list = [{ ...d, online }, ...rest]
+    saveDevices(list.map(({ online: _o, ...k }) => k))
+    this.set({ devices: list })
+    void this.announceDevices()
+  }
+  private async announceDevices() {
+    if (!this.socket?.connected) return
+    this.socket.emit("presence", { pairs: this.state.devices.map((d) => d.pairId), side: await mySide() })
   }
 
   /** Turn our waiting 1-to-1 room into a group room (up to 5 devices). */
@@ -928,7 +991,7 @@ export class ShareHatSession {
       this.myActivity = null
       if (this.meAway) this.signal({ type: "presence", away: true })
       this.startHeartbeat()
-      dc.send(JSON.stringify({ type: "hello", device: describeThisDevice(), profile: myProfile() }))
+      dc.send(JSON.stringify({ type: "hello", device: describeThisDevice(), profile: myProfile(), deviceId: deviceId() }))
       // Flush messages typed before the channel opened.
       const queued = this.state.items.filter((i): i is TextItem => i.kind === "text" && i.state === "queued")
       for (const q of queued) dc.send(JSON.stringify({ type: "text", id: q.id, text: q.text, otp: q.otp || undefined }))
@@ -937,6 +1000,7 @@ export class ShareHatSession {
         this.set({ items: this.state.items.map((i) => (ids.has(i.id) ? { ...i, state: "delivered" } : i)) as TimelineItem[] })
       }
       void this.detectRoute()
+      this.resumeTransfers()
     }
     dc.onclose = () => {
       if (dc !== this.dc) return
@@ -1083,12 +1147,37 @@ export class ShareHatSession {
         const profile = sanitizeProfile(msg.profile) ?? profileFromString(name)
         this.set({ peerName: name, peerProfile: profile })
         this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "join", text: `${profile.name} joined` })
+        if (typeof msg.deviceId === "string" && /^[a-f0-9]{32}$/.test(msg.deviceId) && msg.deviceId !== deviceId()) {
+          void pairIdFor(deviceId(), msg.deviceId).then((pairId) => {
+            const known = this.state.devices.find((d) => d.pairId === pairId)
+            if (known) this.saveDevice({ ...known, name: profile.name, animal: profile.animal, bg: profile.bg, device: name })
+            else this.set({ pairOffer: { pairId, device: name } })
+          })
+        }
         this.opts.onPeerJoined?.(name)
       } else if (msg.type === "text" && typeof msg.text === "string") {
         const item: TextItem = { kind: "text", id: uid(), rid: typeof msg.id === "string" ? msg.id.slice(0, 40) : undefined, dir: "in", text: msg.text, ts: Date.now(), state: "received", otp: msg.otp === true && isOtp(msg.text) ? true : undefined }
         this.setPeerActivity(null)
         this.push(item)
         this.opts.onTextReceived?.(msg.text, item)
+      } else if (msg.type === "resume-req" && Array.isArray(msg.items)) {
+        for (const r of msg.items.slice(0, 50)) {
+          const file = typeof r?.id === "string" ? this.resumable.get(r.id) : undefined
+          const offset = Number(r?.received)
+          if (!file || !Number.isFinite(offset) || offset < 0 || offset > file.size) continue
+          this.resumable.delete(r.id)
+          this.updateItem<FileItem>(r.id, { state: "queued", paused: false })
+          this.sendQueue.push({ id: r.id, file, offset, cancelled: false })
+        }
+        this.pumpQueue()
+      } else if (msg.type === "file-resume") {
+        const t = this.partials.get(String(msg.transferId))
+        if (t && Number(msg.offset) === t.received) {
+          this.partials.delete(t.id)
+          this.incoming = t
+          this.updateItem<FileItem>(t.id, { state: "receiving", paused: false })
+          if (t.endSeen && t.received >= t.size) this.completeIncoming()
+        }
       } else if (msg.type === "file-start") {
         this.incoming = { id: String(msg.transferId), chunks: [], received: 0, size: Number(msg.size) || 0, name: String(msg.name || "file"), mime: String(msg.mimeType || ""), endSeen: false }
         this.push({
@@ -1136,8 +1225,9 @@ export class ShareHatSession {
     if (this.sending || !this.sendQueue.length || this.dc?.readyState !== "open") return
     const t = this.sendQueue.shift()!
     this.sending = t
-    this.updateItem<FileItem>(t.id, { state: "sending", ts: Date.now() })
-    this.dc.send(JSON.stringify({ type: "file-start", transferId: t.id, name: t.file.name, size: t.file.size, mimeType: t.file.type }))
+    this.updateItem<FileItem>(t.id, { state: "sending", paused: false, ...(t.offset ? {} : { ts: Date.now() }) })
+    if (t.offset) this.dc.send(JSON.stringify({ type: "file-resume", transferId: t.id, offset: t.offset }))
+    else this.dc.send(JSON.stringify({ type: "file-start", transferId: t.id, name: t.file.name, size: t.file.size, mimeType: t.file.type }))
     void this.sendChunks(t)
   }
 
@@ -1175,6 +1265,10 @@ export class ShareHatSession {
 
   private failActiveTransfers() {
     const active = new Set<string>()
+    // Keep what we have so the transfer can pick up where it stopped.
+    if (this.sending && !this.sending.cancelled) this.resumable.set(this.sending.id, this.sending.file)
+    this.sendQueue.forEach((t) => !t.cancelled && this.resumable.set(t.id, t.file))
+    if (this.incoming) this.partials.set(this.incoming.id, this.incoming)
     if (this.sending) active.add(this.sending.id)
     if (this.incoming) active.add(this.incoming.id)
     this.sendQueue.forEach((t) => active.add(t.id))
@@ -1182,8 +1276,21 @@ export class ShareHatSession {
     this.incoming = null
     this.sendQueue = []
     if (active.size) {
-      this.set({ items: this.state.items.map((i) => (active.has(i.id) ? { ...i, state: "failed" } : i)) as TimelineItem[] })
+      this.set({ items: this.state.items.map((i) => (active.has(i.id) ? { ...i, state: "failed", paused: true } : i)) as TimelineItem[] })
     }
+  }
+  /** After reconnecting: ask for the rest of anything we were receiving; restart what never began. */
+  private resumeTransfers() {
+    if (this.partials.size) this.send({ type: "resume-req", items: [...this.partials].map(([id, t]) => ({ id, received: t.received })) })
+    for (const [id, file] of this.resumable) {
+      const it = this.state.items.find((i) => i.id === id)
+      if (it?.kind === "file" && it.bytes === 0) {
+        this.resumable.delete(id)
+        this.updateItem<FileItem>(id, { state: "queued", paused: false })
+        this.sendQueue.push({ id, file, offset: 0, cancelled: false })
+      }
+    }
+    this.pumpQueue()
   }
 
   // ───────────────────────── group rooms (full mesh) ─────────────────────────
@@ -1587,6 +1694,8 @@ export class ShareHatSession {
   }
 
   private resetForNewRoom() {
+    this.resumable.clear()
+    this.partials.clear()
     this.gCloseAll()
     this.set({ group: false, members: [], locked: false })
     this.token = ""
@@ -1661,11 +1770,11 @@ const PREFS_KEY = "sharehat.prefs"
 function loadPrefs(): Prefs {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || "null")
-    if (p && typeof p === "object") return { activity: p.activity !== false, receipts: p.receipts !== false, sound: p.sound !== false, notify: p.notify === true }
+    if (p && typeof p === "object") return { activity: p.activity !== false, receipts: p.receipts !== false, sound: p.sound !== false, notify: p.notify === true, theme: p.theme === "light" || p.theme === "dark" ? p.theme : "system" }
   } catch {
     /* ignore */
   }
-  return { activity: true, receipts: true, sound: true, notify: false }
+  return { activity: true, receipts: true, sound: true, notify: false, theme: "system" }
 }
 function savePrefs(p: Prefs) {
   try {

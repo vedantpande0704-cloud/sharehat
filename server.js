@@ -205,12 +205,64 @@ function cleanExpiredRooms() {
 }
 setInterval(cleanExpiredRooms, 30 * 1000); // every 30 s, so rooms close on time
 
+// ── "MY DEVICES" PRESENCE ─────────────────────────────────────────────────────
+// Remembered device pairs register an anonymous pair id (a hash only the two devices can compute).
+// The server just says "your other device is online" and forwards one-tap invites. Nothing is stored.
+const pairSockets = new Map(); // pairId -> Map<socketId, side>
+const PAIR_RE = /^[a-f0-9]{32}$/;
+const SIDE_RE = /^[a-f0-9]{8}$/;
+function pairPeers(pairId, socketId, side) {
+  const m = pairSockets.get(pairId);
+  if (!m) return [];
+  return [...m.entries()].filter(([sid, sd]) => sid !== socketId && sd !== side).map(([sid]) => sid);
+}
+
 // ── SOCKET.IO EVENT HANDLERS ─────────────────────────────────────────────────
 io.on('connection', (socket) => {
   const forwarded = socket.handshake.headers['x-forwarded-for'];
   const clientIp  = forwarded
     ? forwarded.split(',')[0].trim()
     : (socket.handshake.address || socket.conn.remoteAddress || 'unknown');
+
+  // ── My devices: presence + one-tap invite ──────────────────────────────────
+  socket.data.pairs = [];
+  const dropPresence = () => {
+    for (const pairId of socket.data.pairs) {
+      const m = pairSockets.get(pairId);
+      if (!m) continue;
+      const side = m.get(socket.id);
+      m.delete(socket.id);
+      for (const sid of pairPeers(pairId, socket.id, side)) io.to(sid).emit('pair-offline', { pairId });
+      if (!m.size) pairSockets.delete(pairId);
+    }
+    socket.data.pairs = [];
+  };
+  socket.on('presence', (payload) => {
+    if (!payload || typeof payload !== 'object' || !Array.isArray(payload.pairs) || !SIDE_RE.test(payload.side || '')) return;
+    if (!signalingLimiter.isAllowed(socket.id)) return;
+    dropPresence();
+    const pairs = payload.pairs.filter((p) => typeof p === 'string' && PAIR_RE.test(p)).slice(0, 20);
+    socket.data.pairs = pairs;
+    socket.data.side = payload.side;
+    for (const pairId of pairs) {
+      if (!pairSockets.has(pairId)) pairSockets.set(pairId, new Map());
+      pairSockets.get(pairId).set(socket.id, payload.side);
+      const peers = pairPeers(pairId, socket.id, payload.side);
+      if (peers.length) {
+        socket.emit('pair-online', { pairId });
+        for (const sid of peers) io.to(sid).emit('pair-online', { pairId });
+      }
+    }
+  });
+  socket.on('pair-invite', (payload) => {
+    if (!payload || typeof payload.pairId !== 'string' || typeof payload.code !== 'string') return;
+    if (!socket.data.pairs.includes(payload.pairId) || !ROOM_CODE_REGEX.test(payload.code)) return;
+    if (!signalingLimiter.isAllowed(socket.id)) return;
+    const room = rooms.get(payload.code);
+    if (!room || room.hostId !== socket.id) return;
+    for (const sid of pairPeers(payload.pairId, socket.id, socket.data.side)) io.to(sid).emit('pair-invite', { pairId: payload.pairId, code: payload.code });
+  });
+  socket.on('disconnect', dropPresence);
 
   // ── Create Room ────────────────────────────────────────────────────────────
   socket.on('create-room', () => {

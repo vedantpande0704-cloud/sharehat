@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { ArrowLeftIcon, CheckIcon, CircleAlertIcon, LinkIcon, QrCodeIcon, RefreshCwIcon, ScanLineIcon, UsersIcon, WifiOffIcon } from "lucide-react"
+import { ArrowLeftIcon, CheckIcon, CircleAlertIcon, LinkIcon, QrCodeIcon, RefreshCwIcon, ScanLineIcon, UsersIcon, WifiOffIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Avatar } from "./Avatar"
@@ -120,6 +120,7 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
         <h1 className="text-2xl font-semibold tracking-tight">Connect a device</h1>
         <p className="text-sm text-muted-foreground">Open ShareHat on the other device. No app needed.</p>
       </div>
+      {state.devices.length > 0 && !group && state.role === "host" && <MyDevices state={state} engine={engine} />}
       <section aria-label="Pair a device" className="flex flex-wrap items-center gap-x-10 gap-y-5 rounded-3xl border p-5 md:p-7">
         <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
           {group ? (
@@ -291,5 +292,39 @@ function CenteredNotice({ tone, icon, title, body, children }: { tone: "rose" | 
       <p className="text-muted-foreground">{body}</p>
       <div className="mt-3 flex flex-wrap justify-center gap-2">{children}</div>
     </div>
+  )
+}
+
+/** Remembered devices: online ones connect with one tap, no code. */
+function MyDevices({ state, engine }: { state: SessionState; engine: ShareHatSession }) {
+  const sorted = [...state.devices].sort((a, b) => Number(b.online) - Number(a.online))
+  const idle = state.status === "waiting"
+  return (
+    <section aria-labelledby="my-devices" className="flex flex-col gap-2.5">
+      <h2 id="my-devices" className="text-sm font-semibold text-muted-foreground">Your devices</h2>
+      <ul className="flex gap-2.5 overflow-x-auto pb-1">
+        {sorted.map((d) => (
+          <motion.li key={d.pairId} layout className={cn("flex shrink-0 items-center gap-3 rounded-2xl border p-2.5 pr-3", d.online ? "bg-mint/60" : "bg-background")}>
+            <span className="relative">
+              <Avatar profile={{ name: d.name, animal: d.animal, bg: d.bg }} size={40} className={cn(!d.online && "opacity-60 grayscale")} />
+              <span className={cn("absolute -right-0.5 -bottom-0.5 size-3 rounded-full ring-2 ring-white", d.online ? "bg-mint-strong" : "bg-muted-foreground/50")} aria-hidden />
+            </span>
+            <span className="min-w-0">
+              <span className="block max-w-40 truncate text-sm font-semibold">{d.name}</span>
+              <span className="block max-w-40 truncate text-xs text-muted-foreground">{d.online ? "Online now" : d.device}</span>
+            </span>
+            {d.online ? (
+              <Button size="sm" className="h-8 pointer-coarse:h-10" onClick={() => engine.connectTo(d.pairId)} disabled={!idle} aria-label={`Connect to ${d.name}`}>
+                Connect
+              </Button>
+            ) : (
+              <button type="button" onClick={() => engine.forgetDevice(d.pairId)} aria-label={`Forget ${d.name}`} title="Forget" className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted pointer-coarse:size-10">
+                <XIcon className="size-3.5" />
+              </button>
+            )}
+          </motion.li>
+        ))}
+      </ul>
+    </section>
   )
 }

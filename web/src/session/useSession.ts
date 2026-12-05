@@ -23,6 +23,12 @@ export function useShareHatSession(options: EngineOptions, key = "default") {
   )
   useEffect(() => {
     engine.start()
+    // Test hook: only when localStorage "sharehat.debug" is set.
+    try {
+      if (localStorage.getItem("sharehat.debug")) (window as unknown as { __sharehat: unknown }).__sharehat = engine
+    } catch {
+      /* ignore */
+    }
     return () => engine.destroy()
   }, [engine])
   const state = useSyncExternalStore(engine.subscribe, engine.getSnapshot)

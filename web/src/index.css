@@ -181,3 +181,54 @@
 *::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+/* ── Dark mode (the app only; follows the system unless set in Chat settings) ─────────── */
+html.theme-dark {
+  color-scheme: dark;
+  --background: #141416;
+  --foreground: #f2f2f4;
+  --card: #1d1d21;
+  --card-foreground: #f2f2f4;
+  --popover: #1d1d21;
+  --popover-foreground: #f2f2f4;
+  --primary: #f2f2f4;
+  --primary-foreground: #111111;
+  --secondary: #26262b;
+  --secondary-foreground: #f2f2f4;
+  --muted: #222227;
+  --muted-foreground: #a3a3ad;
+  --accent: #26262b;
+  --accent-foreground: #f2f2f4;
+  --destructive: #ff6b63;
+  --border: #2c2c32;
+  --input: #3a3a42;
+  --ring: #f2f2f4;
+  --page: #0e0e10;
+  --shell-top: #15201e;
+  --shell-mid: #16191a;
+  --shell-bottom: #18181b;
+  --lavender: #2a2549;
+  --lavender-foreground: #d4ccff;
+  --sky: #15304a;
+  --sky-foreground: #bfe0ff;
+  --mint: #12341f;
+  --mint-foreground: #a6ecc4;
+  --mint-strong: #34c776;
+  --peach: #3a2b12;
+  --peach-foreground: #ffd9a0;
+  --peach-strong: #e2a33a;
+  --rose: #3d1b1b;
+  --rose-foreground: #ffb8b3;
+  --periwinkle: #222a55;
+  --periwinkle-foreground: #c8cfff;
+}
+/* Surfaces written as plain white become the dark card; QR codes stay white so they scan. */
+html.theme-dark .bg-white:not(.keep-white) { background-color: var(--card); }
+html.theme-dark .bg-white\/60, html.theme-dark .bg-white\/70, html.theme-dark .bg-white\/80 { background-color: color-mix(in srgb, var(--card) 75%, transparent); }
+html.theme-dark .ring-white { --tw-ring-color: var(--card); }
+html.theme-dark .bg-\[\#111\] { background-color: #2c2c33; }
+html.theme-dark .text-\[\#111\] { color: var(--foreground); }
+html.theme-dark .border-background { border-color: var(--background); }
+html.theme-dark .logo-mark path:first-child { fill: #f2f2f4; }
+html.theme-dark .logo-mark path:nth-child(2) { stroke: #111; }
+html.theme-dark .logo-mark circle:first-of-type { fill: #111; }

@@ -16,7 +16,7 @@ import {
   ShieldIcon,
   type LucideIcon,
 } from "lucide-react"
-import { animate, motion } from "motion/react"
+import { AnimatePresence, animate, motion } from "motion/react"
 import { Avatar } from "@/components/sharehat/Avatar"
 import { myProfile } from "@/lib/identity"
 import { askNotifications, useAttention } from "@/lib/attention"
@@ -59,6 +59,24 @@ export default function AppPage() {
   const [collapsed, setCollapsed] = useState(false)
 
   useAttention(state)
+  // Dark mode for the app (not the landing page): follows the system unless chosen in settings.
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)")
+    const apply = () => {
+      const dark = state.prefs.theme === "dark" || (state.prefs.theme === "system" && mq.matches)
+      document.documentElement.classList.toggle("theme-dark", dark)
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0E0E10" : "#E4E6E8")
+    }
+    apply()
+    mq.addEventListener("change", apply)
+    return () => {
+      mq.removeEventListener("change", apply)
+      document.documentElement.classList.remove("theme-dark")
+    }
+  }, [state.prefs.theme])
+  useEffect(() => {
+    if (state.invitedBy) toast(`${state.invitedBy} is connecting…`)
+  }, [state.invitedBy])
 
   // Files and text sent here from the phone's Share menu wait in the message box.
   useEffect(() => {
@@ -362,6 +380,24 @@ function Content(props: {
         />
       </section>
       {state.everConnected && !connected && <ReconnectBar state={state} engine={engine} />}
+      <AnimatePresence>
+        {connected && !group && state.pairOffer && state.peerProfile && (
+          <motion.div key="remember" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="flex shrink-0 flex-wrap items-center gap-3 rounded-2xl bg-mint px-4 py-3 text-mint-foreground">
+            <Avatar profile={state.peerProfile} size={32} />
+            <p className="min-w-0 flex-1 text-sm">
+              <strong className="font-semibold">Remember {state.peerProfile.name}?</strong> Next time, connect with one tap, no code.
+            </p>
+            <div className="flex gap-2">
+              <Button size="sm" className="h-9 pointer-coarse:h-11" onClick={() => engine.rememberPeer()}>
+                Remember
+              </Button>
+              <Button size="sm" variant="white" className="h-9 text-foreground pointer-coarse:h-11" onClick={() => engine.dismissPairOffer()}>
+                Not now
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <Composer engine={engine} connected={connected} className="shrink-0" />
       {connected && files > 0 && (
         <p className="-mt-2 shrink-0 text-center text-xs text-muted-foreground">Files stay only in this tab. Save them before you end.</p>
@@ -521,6 +557,19 @@ function PrivacyDialog({ open, onOpenChange, state, engine }: { open: boolean; o
               aria-label="Notifications"
             />
           </label>
+          <div className={row}>
+            <span>
+              <span className="block font-medium">Appearance</span>
+              <span className="block text-sm text-muted-foreground">Light, dark, or match this device.</span>
+            </span>
+            <div role="radiogroup" aria-label="Appearance" className="flex shrink-0 gap-1">
+              {(["system", "light", "dark"] as const).map((t) => (
+                <Button key={t} type="button" size="sm" role="radio" aria-checked={state.prefs.theme === t} variant={state.prefs.theme === t ? "default" : "white"} className="h-8 px-3 capitalize pointer-coarse:h-10" onClick={() => engine.setPrefs({ theme: t })}>
+                  {t === "system" ? "Auto" : t}
+                </Button>
+              ))}
+            </div>
+          </div>
           <label className={row}>
             <span>
               <span className="block font-medium">Sounds</span>
