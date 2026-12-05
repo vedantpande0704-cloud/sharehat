@@ -48,6 +48,8 @@ export interface TextItem {
   copied?: boolean
   /** The sender confirmed this is a one-time code: shown as an OTP card on both sides. */
   otp?: boolean
+  myReaction?: string
+  peerReaction?: string
   /** The sender's id for an incoming message (used for seen/copied receipts). */
   rid?: string
   /** Outgoing: the other side has seen it / copied it. */
@@ -69,6 +71,8 @@ export interface FileItem {
   saved?: boolean
   seen?: boolean
   peerSaved?: boolean
+  myReaction?: string
+  peerReaction?: string
 }
 export interface SystemItem {
   kind: "system"
@@ -125,6 +129,8 @@ export interface SessionState {
   prefs: Prefs
   /** Files attached in the message box, waiting for Send. */
   drafts: Draft[]
+  /** When the other person last nudged us (drives the shake). */
+  nudgedAt: number
   items: TimelineItem[]
   joinError: { code: string; reason: JoinErrorReason } | null
   endReason: EndReason | null
@@ -175,6 +181,8 @@ export class ShareHatSession {
   private pendingIce: RTCIceCandidateInit[] = []
   private listeners = new Set<Listener>()
   private token = ""
+  private lastNudge = 0
+  private lastNudgeIn = 0
   private myActivity: Activity | null = null
   private activitySentAt = 0
   private meAway = false
@@ -206,6 +214,7 @@ export class ShareHatSession {
     peerAway: false,
     prefs: loadPrefs(),
     drafts: [],
+    nudgedAt: 0,
     items: [],
     joinError: null,
     endReason: null,
@@ -536,6 +545,26 @@ export class ShareHatSession {
     this.sendQueue.push(t)
     this.pumpQueue()
     return null
+  }
+
+  // ── Reactions and nudges ──────────────────────────────────────────────────
+  /** React to a message or file (same emoji again removes it). */
+  react(id: string, emoji: string) {
+    const it = this.state.items.find((i) => i.id === id)
+    if (!it || (it.kind !== "text" && it.kind !== "file")) return
+    const next = it.myReaction === emoji ? undefined : emoji
+    this.updateItem<TextItem | FileItem>(id, { myReaction: next })
+    // The other side knows this item by the sender's id: ours for our items, theirs for incoming.
+    const ref = it.dir === "out" ? it.id : it.kind === "text" ? it.rid : it.id
+    if (ref) this.send({ type: "react", ref, onYours: it.dir === "in", emoji: next ?? null })
+  }
+  /** Shake the other person's screen (at most once every 4 s). */
+  nudge(): boolean {
+    if (this.dc?.readyState !== "open" || Date.now() - this.lastNudge < 4000) return false
+    this.lastNudge = Date.now()
+    this.send({ type: "nudge" })
+    this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "info", text: `You nudged ${this.state.peerProfile?.name ?? "them"}` })
+    return true
   }
 
   /** Send a one-time secret that disappears `ttl` seconds after the other person opens it. */
@@ -881,6 +910,23 @@ export class ShareHatSession {
         if (it?.kind === "secret" && it.dir === "out") this.updateItem<SecretItem>(msg.id, msg.type === "secret-opened" ? { state: "open", openedAt: Date.now() } : { state: "gone" })
         return
       }
+      if (msg.type === "react" && typeof msg.ref === "string") {
+        const emoji = typeof msg.emoji === "string" && REACTIONS.includes(msg.emoji) ? msg.emoji : undefined
+        // onYours: they reacted to something we sent. Otherwise to something they sent us.
+        const target = this.state.items.find((i) =>
+          msg.onYours ? (i.kind === "text" || i.kind === "file") && i.dir === "out" && i.id === msg.ref : (i.kind === "text" && i.dir === "in" && i.rid === msg.ref) || (i.kind === "file" && i.dir === "in" && i.id === msg.ref)
+        )
+        if (target) this.updateItem<TextItem | FileItem>(target.id, { peerReaction: emoji })
+        return
+      }
+      if (msg.type === "nudge") {
+        if (Date.now() - this.lastNudgeIn < 2000) return
+        this.lastNudgeIn = Date.now()
+        this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "info", text: `${this.state.peerProfile?.name ?? "They"} nudged you` })
+        this.set({ nudgedAt: Date.now() })
+        if ("vibrate" in navigator) navigator.vibrate?.([90, 50, 90, 50, 140])
+        return
+      }
       if (msg.type === "copied" && typeof msg.id === "string") {
         this.updateItem<TextItem>(msg.id, { peerCopied: true })
         return
@@ -1134,3 +1180,5 @@ export function isOtp(text: string) {
 export function otpDigits(text: string) {
   return text.replace(/\D/g, "")
 }
+
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "🔥", "🙏"]

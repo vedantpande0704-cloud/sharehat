@@ -4,9 +4,9 @@ import { ArrowDownIcon, CheckCheckIcon, CheckIcon, CopyIcon, DownloadIcon, Rotat
 import { FileTypeIcon } from "./FileTypeIcon"
 import { Avatar } from "./Avatar"
 import { Shape } from "./Shapes"
-import type { Activity, SecretItem } from "@/session/engine"
+import { REACTIONS, type Activity, type SecretItem } from "@/session/engine"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
-import { EyeIcon, KeyRoundIcon, ShieldCheckIcon } from "lucide-react"
+import { EyeIcon, KeyRoundIcon, ShieldCheckIcon, SmilePlusIcon } from "lucide-react"
 import type { Profile } from "@/lib/identity"
 import { fileKind } from "@/lib/fileTypes"
 import { Button } from "@/components/ui/button"
@@ -99,7 +99,9 @@ export function Conversation({ items, engine, filter = "all", empty, dense, me, 
           <ol className={cn("flex flex-col", dense ? "gap-2.5" : "gap-3")} aria-label="Conversation">
             <AnimatePresence initial={false}>
               {shown.map((it, i) => {
-                const body = it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} /> : it.kind === "secret" ? <SecretBubble item={it} engine={engine} peerName={peer?.name} /> : <FileCard item={it} engine={engine} dense={dense} />
+                const render = (extra?: React.ReactNode) =>
+                  it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} extra={extra} /> : it.kind === "secret" ? <SecretBubble item={it} engine={engine} peerName={peer?.name} /> : <FileCard item={it} engine={engine} dense={dense} extra={extra} />
+                const body = render()
                 if (it.kind === "system" || !me) return <Row key={it.id} item={it}>{body}</Row>
                 const prev = shown[i - 1]
                 const next = shown[i + 1]
@@ -113,7 +115,13 @@ export function Conversation({ items, engine, filter = "all", empty, dense, me, 
                       <span className="w-8 shrink-0">{!same(next) && who && <Avatar profile={who} size={32} />}</span>
                       <div className={cn("flex min-w-0 flex-1 flex-col gap-1", out ? "items-end" : "items-start")}>
                         {!same(prev) && <span className="px-1 text-xs font-medium text-muted-foreground">{out ? "You" : who?.name ?? "Them"}</span>}
-                        {body}
+                        {it.kind === "text" || it.kind === "file" ? (
+                          <Reactable item={it} engine={engine} out={out}>
+                            {render}
+                          </Reactable>
+                        ) : (
+                          body
+                        )}
                       </div>
                     </div>
                   </Row>
@@ -199,13 +207,13 @@ function Ticks({ state, seen }: { state: TextItem["state"]; seen?: boolean }) {
   )
 }
 
-function TextBubble({ item, engine, dense }: { item: TextItem; engine: ShareHatSession; dense?: boolean }) {
-  if (item.otp) return <OtpCard item={item} engine={engine} />
-  return <PlainBubble item={item} engine={engine} dense={dense} />
+function TextBubble({ item, engine, dense, extra }: { item: TextItem; engine: ShareHatSession; dense?: boolean; extra?: React.ReactNode }) {
+  if (item.otp) return <OtpCard item={item} engine={engine} extra={extra} />
+  return <PlainBubble item={item} engine={engine} dense={dense} extra={extra} />
 }
 
 /** A confirmed one-time code: big digit tiles and a one-tap Copy. */
-function OtpCard({ item, engine }: { item: TextItem; engine: ShareHatSession }) {
+function OtpCard({ item, engine, extra }: { item: TextItem; engine: ShareHatSession; extra?: React.ReactNode }) {
   const out = item.dir === "out"
   const digits = item.text.split("")
   const copy = async () => {
@@ -232,6 +240,7 @@ function OtpCard({ item, engine }: { item: TextItem; engine: ShareHatSession }) 
             {item.copied ? <CheckIcon className="text-[#7CE0A3]" /> : <CopyIcon />} {item.copied ? "Copied" : "Copy code"}
           </Button>
         )}
+        {extra}
         <span className={cn("tabular ml-auto inline-flex items-center gap-1 text-[11px]", out ? "text-white/70" : "opacity-80")}>
           {time(item.ts)}
           {out && <Ticks state={item.state} seen={item.seen} />}
@@ -242,7 +251,7 @@ function OtpCard({ item, engine }: { item: TextItem; engine: ShareHatSession }) 
   )
 }
 
-function PlainBubble({ item, engine, dense }: { item: TextItem; engine: ShareHatSession; dense?: boolean }) {
+function PlainBubble({ item, engine, dense, extra }: { item: TextItem; engine: ShareHatSession; dense?: boolean; extra?: React.ReactNode }) {
   const out = item.dir === "out"
   const queued = item.state === "queued"
   const [flash, setFlash] = useState(false)
@@ -255,7 +264,7 @@ function PlainBubble({ item, engine, dense }: { item: TextItem; engine: ShareHat
     }
   }
   return (
-    <div className={cn("group flex min-w-0 max-w-[92%] flex-col gap-1 sm:max-w-[78%] lg:max-w-[66%]", out ? "items-end self-end" : "items-start self-start pointer-fine:flex-row pointer-fine:items-center pointer-fine:gap-2")}>
+    <div className={cn("group flex min-w-0 max-w-[92%] flex-col gap-1 sm:max-w-[78%] lg:max-w-[66%]", out ? "items-end self-end pointer-fine:flex-row-reverse pointer-fine:items-center pointer-fine:gap-1" : "items-start self-start pointer-fine:flex-row pointer-fine:items-center pointer-fine:gap-2")}>
       <motion.div
         animate={flash ? { scale: [1, 0.96, 1] } : { scale: 1 }}
         transition={{ duration: 0.3 }}
@@ -293,6 +302,7 @@ function PlainBubble({ item, engine, dense }: { item: TextItem; engine: ShareHat
           </AnimatePresence>
         </Button>
       )}
+      {extra}
       {out && queued && <span className="text-[11px] text-muted-foreground">Sends when connected</span>}
       <AnimatePresence>{out && item.peerCopied && <PeerTag icon={<CopyIcon className="size-3" />} label="Copied" />}</AnimatePresence>
     </div>
@@ -320,7 +330,7 @@ const fileTone: Record<FileItem["state"], string> = {
   failed: "bg-rose text-rose-foreground",
 }
 
-function FileCard({ item, engine, dense }: { item: FileItem; engine: ShareHatSession; dense?: boolean }) {
+function FileCard({ item, engine, dense, extra }: { item: FileItem; engine: ShareHatSession; dense?: boolean; extra?: React.ReactNode }) {
   const out = item.dir === "out"
   const live = item.state === "sending" || item.state === "receiving"
   const pct = item.size ? Math.min(100, Math.round((item.bytes / item.size) * 100)) : 100
@@ -377,6 +387,7 @@ function FileCard({ item, engine, dense }: { item: FileItem; engine: ShareHatSes
             {meta}
           </span>
         </div>
+        {extra}
         {(live || item.state === "queued") && out && (
           <Button variant="white" size="icon-sm" className="shrink-0 text-current pointer-coarse:size-11" onClick={() => engine.cancelTransfer(item.id)} aria-label={`Cancel sending ${item.name}`}>
             <XIcon />
@@ -554,6 +565,120 @@ function SecretBubble({ item, engine, peerName }: { item: SecretItem; engine: Sh
           </span>
         </>
       )}
+    </div>
+  )
+}
+
+/**
+ * Reactions: hover (desktop) or long-press (touch) to open a picker; double-click / double-tap for a quick ❤️.
+ * Your reaction and theirs show as small chips under the bubble.
+ */
+function Reactable({ item, engine, out, children }: { item: TextItem | FileItem; engine: ShareHatSession; out: boolean; children: (extra: React.ReactNode) => React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const press = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wrap = useRef<HTMLDivElement>(null)
+  const pick = (e: string) => {
+    engine.react(item.id, e)
+    buzz(8)
+    setOpen(false)
+  }
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false)
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false)
+    document.addEventListener("pointerdown", close)
+    document.addEventListener("keydown", esc)
+    return () => (document.removeEventListener("pointerdown", close), document.removeEventListener("keydown", esc))
+  }, [open])
+  const chips = [item.myReaction, item.peerReaction].filter(Boolean) as string[]
+  const grouped = chips.reduce<Record<string, number>>((a, e) => ((a[e] = (a[e] ?? 0) + 1), a), {})
+  const cancel = () => press.current && clearTimeout(press.current)
+  const button = (
+    <button
+      type="button"
+      onClick={() => setOpen((v) => !v)}
+      aria-label="React"
+      aria-expanded={open}
+      className={cn(
+        "flex size-8 shrink-0 items-center justify-center rounded-full text-current opacity-60 transition hover:bg-black/5 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/30 active:scale-90 pointer-coarse:hidden",
+        !open && "pointer-fine:opacity-0 pointer-fine:group-hover/react:opacity-60"
+      )}
+    >
+      <SmilePlusIcon className="size-4" />
+    </button>
+  )
+  return (
+    <div ref={wrap} className={cn("group/react relative flex w-full flex-col", out ? "items-end" : "items-start")}>
+      <div
+        className={cn("flex w-full flex-col pointer-coarse:select-none [-webkit-touch-callout:none]", out ? "items-end" : "items-start")}
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest("button, a, code")) return
+          pick("❤️")
+        }}
+        onPointerDown={(e) => {
+          if (e.pointerType !== "touch" || (e.target as HTMLElement).closest("button, a")) return
+          press.current = setTimeout(() => setOpen(true), 420)
+        }}
+        onPointerUp={cancel}
+        onPointerMove={cancel}
+        onPointerCancel={cancel}
+      >
+        {children(button)}
+      </div>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="menu"
+            aria-label="Pick a reaction"
+            initial={{ opacity: 0, scale: 0.6, y: 6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.7, y: 4 }}
+            transition={pop}
+            style={{ transformOrigin: out ? "100% 100%" : "0% 100%" }}
+            className={cn("absolute bottom-full z-30 mb-1.5 flex gap-0.5 rounded-full border bg-background p-1 shadow-[0_12px_32px_-12px_rgba(17,17,17,.35)]", out ? "right-0" : "left-0")}
+          >
+            {REACTIONS.map((e, i) => (
+              <motion.button
+                key={e}
+                type="button"
+                role="menuitem"
+                aria-label={`React ${e}`}
+                initial={{ scale: 0.3, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ ...pop, delay: i * 0.025 }}
+                whileHover={{ scale: 1.3, y: -3 }}
+                whileTap={{ scale: 0.85 }}
+                onClick={() => pick(e)}
+                className={cn("flex size-9 items-center justify-center rounded-full text-xl leading-none outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30", item.myReaction === e && "bg-muted")}
+              >
+                {e}
+              </motion.button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {chips.length > 0 && (
+          <motion.div initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.5 }} transition={pop} className={cn("relative z-10 -mt-2 flex gap-1", out ? "mr-2" : "ml-2")}>
+            {Object.entries(grouped).map(([e, n]) => (
+              <motion.button
+                key={e}
+                layout
+                type="button"
+                onClick={() => pick(e)}
+                initial={{ scale: 0.4 }}
+                animate={{ scale: 1 }}
+                transition={pop}
+                aria-label={`${e} reaction${n > 1 ? "s" : ""}${item.myReaction === e ? ", yours. Tap to remove" : ""}`}
+                className={cn("flex h-6 items-center gap-0.5 rounded-full border-2 border-background px-1.5 text-sm leading-none shadow-xs", item.myReaction === e ? "bg-lavender" : "bg-muted")}
+              >
+                {e}
+                {n > 1 && <span className="tabular text-[11px] font-semibold">{n}</span>}
+              </motion.button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

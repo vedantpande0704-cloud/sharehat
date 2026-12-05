@@ -7,13 +7,14 @@ import {
   MenuIcon,
   MessageSquareIcon,
   PanelLeftIcon,
+  BellRingIcon,
   EyeIcon,
   PuzzleIcon,
   RefreshCwIcon,
   ShieldIcon,
   type LucideIcon,
 } from "lucide-react"
-import { motion } from "motion/react"
+import { animate, motion } from "motion/react"
 import { Avatar } from "@/components/sharehat/Avatar"
 import { myProfile } from "@/lib/identity"
 import { Shape } from "@/components/sharehat/Shapes"
@@ -217,6 +218,19 @@ function Content(props: {
   const connected = state.status === "connected"
   const files = state.items.filter((i) => i.kind === "file").length
   const [privacyOpen, setPrivacyOpen] = useState(false)
+  const shell = useRef<HTMLDivElement>(null)
+  const bell = useRef<HTMLButtonElement>(null)
+  // Nudged: shake the chat (or just flash it when motion is reduced).
+  useEffect(() => {
+    if (!state.nudgedAt || !shell.current) return
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    if (reduce) animate(shell.current, { backgroundColor: ["rgba(185,168,245,.35)", "rgba(185,168,245,0)"] }, { duration: 0.8 })
+    else animate(shell.current, { x: [0, -14, 14, -10, 10, -6, 6, -2, 0], rotate: [0, -0.6, 0.6, -0.4, 0.4, 0] }, { duration: 0.6, ease: "easeInOut" })
+  }, [state.nudgedAt])
+  const sendNudge = () => {
+    if (!engine.nudge()) return
+    if (bell.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) animate(bell.current, { rotate: [0, -22, 20, -14, 10, 0] }, { duration: 0.55 })
+  }
   const incoming = state.items.find((i): i is FileItem => i.kind === "file" && i.dir === "in" && i.state === "receiving")
   const live = incoming
     ? `sending ${incoming.name} · ${incoming.size ? Math.min(100, Math.round((incoming.bytes / incoming.size) * 100)) : 0}%`
@@ -230,7 +244,7 @@ function Content(props: {
             ? "away"
             : ""
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pt-5 pb-4 md:px-7">
+    <div ref={shell} className="flex min-h-0 flex-1 flex-col gap-4 rounded-3xl px-4 pt-5 pb-4 md:px-7">
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           {state.everConnected && state.peerProfile && <Avatar profile={state.peerProfile} size={44} className={cn(!connected && "opacity-50 grayscale")} />}
@@ -253,6 +267,11 @@ function Content(props: {
           </div>
         </div>
         <div className="flex items-center gap-2">
+        {connected && (
+          <Button ref={bell} variant="secondary" size="icon" className="pointer-coarse:size-11" onClick={sendNudge} aria-label={`Nudge ${state.peerProfile?.name ?? "them"}`} title="Nudge">
+            <BellRingIcon />
+          </Button>
+        )}
         <Button variant="secondary" size="icon" className="pointer-coarse:size-11" onClick={() => setPrivacyOpen(true)} aria-label="Activity and read receipts">
           <EyeIcon />
         </Button>
