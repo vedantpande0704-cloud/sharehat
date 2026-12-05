@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
-import { ArrowDownIcon, CheckCheckIcon, CheckIcon, ClockIcon, CopyIcon, DownloadIcon, RotateCcwIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, CheckCheckIcon, CheckIcon, CopyIcon, DownloadIcon, RotateCcwIcon, XIcon } from "lucide-react"
 import { FileTypeIcon } from "./FileTypeIcon"
+import { Avatar } from "./Avatar"
+import { Shape } from "./Shapes"
+import type { Profile } from "@/lib/identity"
 import { fileKind } from "@/lib/fileTypes"
 import { Button } from "@/components/ui/button"
 import { formatBytes, type FileItem, type ShareHatSession, type TextItem, type TimelineItem } from "@/session/engine"
@@ -22,7 +25,7 @@ const pop = { type: "spring", stiffness: 520, damping: 30, mass: 0.7 } as const
  * files show a ring around their icon, and a "jump to latest" button with an unread count appears when
  * you've scrolled up. New arrivals are announced once to screen readers.
  */
-export function Conversation({ items, engine, filter = "all", empty, dense }: { items: TimelineItem[]; engine: ShareHatSession; filter?: Filter; empty?: React.ReactNode; dense?: boolean }) {
+export function Conversation({ items, engine, filter = "all", empty, dense, me, peer }: { items: TimelineItem[]; engine: ShareHatSession; filter?: Filter; empty?: React.ReactNode; dense?: boolean; me?: Profile; peer?: Profile | null }) {
   const end = useRef<HTMLDivElement>(null)
   const [atBottom, setAtBottom] = useState(true)
   const [unread, setUnread] = useState(0)
@@ -75,11 +78,27 @@ export function Conversation({ items, engine, filter = "all", empty, dense }: { 
         <div className="relative flex min-h-full flex-col">
           <ol className={cn("flex flex-col", dense ? "gap-2.5" : "gap-3")} aria-label="Conversation">
             <AnimatePresence initial={false}>
-              {shown.map((it) => (
-                <Row key={it.id} item={it}>
-                  {it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} /> : <FileCard item={it} engine={engine} dense={dense} />}
-                </Row>
-              ))}
+              {shown.map((it, i) => {
+                const body = it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} /> : <FileCard item={it} engine={engine} dense={dense} />
+                if (it.kind === "system" || !me) return <Row key={it.id} item={it}>{body}</Row>
+                const prev = shown[i - 1]
+                const next = shown[i + 1]
+                const same = (o?: TimelineItem) => !!o && o.kind !== "system" && o.dir === it.dir
+                const out = it.dir === "out"
+                const who = out ? me : peer ?? null
+                return (
+                  <Row key={it.id} item={it} tight={same(prev)}>
+                    <div className={cn("flex items-end gap-2", out && "flex-row-reverse")}>
+                      {/* Avatar on the last message of a run, Telegram-style; a spacer keeps bubbles aligned. */}
+                      <span className="w-8 shrink-0">{!same(next) && who && <Avatar profile={who} size={32} />}</span>
+                      <div className={cn("flex min-w-0 flex-1 flex-col gap-1", out ? "items-end" : "items-start")}>
+                        {!same(prev) && <span className="px-1 text-xs font-medium text-muted-foreground">{out ? "You" : who?.name ?? "Them"}</span>}
+                        {body}
+                      </div>
+                    </div>
+                  </Row>
+                )
+              })}
             </AnimatePresence>
           </ol>
           <div ref={end} aria-hidden className="h-px" />
@@ -110,7 +129,7 @@ export function Conversation({ items, engine, filter = "all", empty, dense }: { 
   )
 }
 
-function Row({ item, children }: { item: TimelineItem; children: React.ReactNode }) {
+function Row({ item, children, tight }: { item: TimelineItem; children: React.ReactNode; tight?: boolean }) {
   const reduce = useReducedMotion()
   const out = item.kind !== "system" && item.dir === "out"
   const origin = item.kind === "system" ? "50% 50%" : out ? "100% 100%" : "0% 100%"
@@ -122,7 +141,7 @@ function Row({ item, children }: { item: TimelineItem; children: React.ReactNode
       exit={{ opacity: 0, scale: 0.9 }}
       transition={pop}
       style={{ transformOrigin: origin }}
-      className="flex flex-col"
+      className={cn("flex flex-col", tight && "-mt-1.5")}
     >
       {children}
     </motion.li>
@@ -146,7 +165,7 @@ function Ticks({ state }: { state: TextItem["state"] }) {
     <AnimatePresence mode="wait" initial={false}>
       {state === "queued" ? (
         <motion.span key="q" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.6 }}>
-          <ClockIcon className="size-3" aria-hidden />
+          <Shape shape="sunny" spin="slow" size={12} />
           <span className="sr-only">Queued</span>
         </motion.span>
       ) : (
@@ -172,7 +191,7 @@ function TextBubble({ item, engine, dense }: { item: TextItem; engine: ShareHatS
     }
   }
   return (
-    <div className={cn("group flex max-w-[85%] flex-col gap-1 sm:max-w-[70%] lg:max-w-[60%]", out ? "items-end self-end" : "items-start self-start pointer-fine:flex-row pointer-fine:items-center pointer-fine:gap-2")}>
+    <div className={cn("group flex max-w-[92%] flex-col gap-1 sm:max-w-[78%] lg:max-w-[66%]", out ? "items-end self-end" : "items-start self-start pointer-fine:flex-row pointer-fine:items-center pointer-fine:gap-2")}>
       <motion.div
         animate={flash ? { scale: [1, 0.96, 1] } : { scale: 1 }}
         transition={{ duration: 0.3 }}

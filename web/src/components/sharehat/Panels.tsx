@@ -1,9 +1,11 @@
 import { useRef, useState } from "react"
-import { AnimatePresence, motion } from "motion/react"
+import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { CheckIcon, CircleAlertIcon, LinkIcon, RefreshCwIcon, ScanLineIcon, WifiOffIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Avatar } from "./Avatar"
+import { shapePath, type ShapeName } from "./Shapes"
+import { myProfile, type Profile } from "@/lib/identity"
 import { CodeTiles } from "./CodeTiles"
 import { QrCode } from "./QrCode"
 import { JoinForm, joinErrorCopy } from "./JoinForm"
@@ -26,61 +28,108 @@ export async function shareInvite(engine: ShareHatSession) {
   if (await copyText(url)) toast("Invite link copied", { description: url })
 }
 
-const ActiveCheck = () => (
-  <svg viewBox="0 0 16 16" aria-hidden className="size-4">
-    <circle cx="8" cy="8" r="7" fill="currentColor" className="text-white" />
-    <path d="M5 8.2l2 2 4-4" stroke="#111" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-)
-
-/** Before pairing: show my code, or join theirs. Nothing else. */
-export function PairingPanel({ state, engine, onScan, tab, onTabChange, mobile }: { state: SessionState; engine: ShareHatSession; onScan: () => void; tab: string; onTabChange: (t: string) => void; mobile?: boolean }) {
+/** Before pairing: one screen. Your code + QR on top, "have a code?" right under it. No switching. */
+export function PairingPanel({ state, engine, onScan, mobile }: { state: SessionState; engine: ShareHatSession; onScan: () => void; mobile?: boolean }) {
   const joining = state.status === "joining"
-  return (
-    <Tabs value={tab} onValueChange={onTabChange} className="mx-auto w-full max-w-3xl gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight md:text-[28px]">{tab === "show" ? "Send to any device" : "Receive from a device"}</h1>
-        <TabsList aria-label="Pairing method">
-          <TabsTrigger value="show">{tab === "show" && <ActiveCheck />}Show my code</TabsTrigger>
-          <TabsTrigger value="join">{tab === "join" && <ActiveCheck />}Join theirs</TabsTrigger>
-        </TabsList>
-      </div>
-
-      <TabsContent value="show" className="flex min-w-0 flex-wrap items-center gap-8 rounded-3xl border p-6 animate-in fade-in-0 md:p-8">
-        <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-5">
-          <p className="text-muted-foreground">Scan the QR on the other device, or type this code. No app needed.</p>
-          <CodeTiles key={state.roomCode} code={state.roomCode} size={mobile ? "md" : "lg"} />
-          <div className="flex flex-wrap gap-2">
-            <CopyInviteButton engine={engine} disabled={!state.roomCode} mobile={mobile} />
-            <Button variant="secondary" onClick={() => engine.newCode()} disabled={state.status !== "waiting"}>
-              <RefreshCwIcon /> New code
-            </Button>
+  const me = myProfile()
+  const share = (
+    <section aria-labelledby="share-title" className="flex min-w-0 flex-wrap items-center gap-x-10 gap-y-6 rounded-3xl border p-5 md:p-8">
+      <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-5">
+        <div className="flex items-center gap-4">
+          <Searching me={me} connecting={state.status === "connecting"} size={mobile ? 64 : 76} />
+          <div className="min-w-0">
+            <h2 id="share-title" className="text-lg font-semibold tracking-tight">
+              {state.status === "connecting" ? "Found it. Connecting…" : state.peerLeft ? `${state.peerLeft} left` : "Looking for your other device"}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              You’re <span className="font-medium text-foreground">{me.name}</span>. Scan the QR or type this code there.
+            </p>
           </div>
-          <WaitingLine state={state} />
         </div>
-        <QrCode value={engine.inviteUrl()} className="w-full max-w-[200px] flex-[0_0_200px]" />
-      </TabsContent>
-
-      <TabsContent value="join" className="flex min-w-0 flex-col gap-5 rounded-3xl border p-6 animate-in fade-in-0 md:p-8">
-        {mobile && (
-          <Button size="lg" className="h-auto justify-start gap-4 rounded-3xl p-4 text-left" onClick={onScan}>
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-periwinkle text-periwinkle-foreground">
-              <ScanLineIcon className="size-6" />
-            </span>
-            <span>
-              <span className="block text-base font-semibold">Scan a QR code</span>
-              <span className="block text-sm font-normal text-white/75">Point at the other screen</span>
-            </span>
+        <CodeTiles key={state.roomCode} code={state.roomCode} size={mobile ? "md" : "lg"} />
+        <div className="flex flex-wrap gap-2">
+          <CopyInviteButton engine={engine} disabled={!state.roomCode} mobile={mobile} />
+          <Button variant="secondary" onClick={() => engine.newCode()} disabled={state.status !== "waiting"}>
+            <RefreshCwIcon /> New code
           </Button>
-        )}
-        <p className="text-muted-foreground">{mobile ? "Or type the code from the other screen." : "Type the code from the other screen."}</p>
-        <div className="max-w-md">
-          <JoinForm onJoin={(c) => engine.join(c)} onScan={mobile ? undefined : onScan} error={state.joinError?.reason} onEdit={() => engine.clearJoinError()} busy={joining} />
         </div>
-      </TabsContent>
-
+      </div>
+      <QrCode value={engine.inviteUrl()} className="w-full max-w-[200px] flex-[0_0_200px] max-sm:mx-auto" />
+    </section>
+  )
+  const join = (
+    <section aria-labelledby="join-title" className="flex flex-col gap-4 rounded-3xl border p-5 md:p-8">
+      <div>
+        <h2 id="join-title" className="text-lg font-semibold tracking-tight">Have a code from another device?</h2>
+        <p className="text-sm text-muted-foreground">Enter it here, or scan its QR.</p>
+      </div>
+      <div className="flex max-w-xl flex-col gap-3">
+        <JoinForm onJoin={(c) => engine.join(c)} error={state.joinError?.reason} onEdit={() => engine.clearJoinError()} busy={joining} />
+        <Button variant={mobile ? "default" : "outline"} size={mobile ? "lg" : "default"} onClick={onScan} className="w-full sm:w-fit">
+          <ScanLineIcon /> Scan a QR code
+        </Button>
+      </div>
+    </section>
+  )
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight md:text-[28px]">Connect a device</h1>
+        <p className="mt-1 text-muted-foreground">Open ShareHat on the other device. No app needed.</p>
+      </div>
+      {mobile ? (
+        <>
+          {join}
+          {share}
+        </>
+      ) : (
+        <>
+          {share}
+          {join}
+        </>
+      )}
       <p className="text-center text-xs text-muted-foreground">Encrypted in transit · Nothing stored · Room closes in 30 minutes</p>
-    </Tabs>
+    </div>
+  )
+}
+
+/** Your avatar with Material-style shapes rippling out: something is happening. */
+export function Searching({ me, connecting, size = 76 }: { me: Profile; connecting?: boolean; size?: number }) {
+  const reduce = useReducedMotion()
+  const rings: ShapeName[] = ["cookie", "flower", "clover"]
+  const tone = connecting ? "text-mint-strong" : "text-lavender-foreground"
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }} aria-hidden>
+      {!reduce &&
+        rings.map((r, i) => (
+          <motion.svg
+            key={r}
+            viewBox="0 0 24 24"
+            className={cn("absolute inset-0 size-full", tone)}
+            initial={{ scale: 0.6, opacity: 0, rotate: 0 }}
+            animate={{ scale: [0.6, 1.35], opacity: [0.6, 0], rotate: [0, 45] }}
+            transition={{ repeat: Infinity, duration: connecting ? 1.4 : 2.8, delay: i * (connecting ? 0.45 : 0.9), ease: "easeOut" }}
+          >
+            <path d={shapePath(r)} fill="none" stroke="currentColor" strokeWidth={0.7} />
+          </motion.svg>
+        ))}
+      <motion.svg
+        viewBox="0 0 24 24"
+        className={cn("absolute inset-[6%] size-[88%]", connecting ? "text-mint" : "text-lavender")}
+        animate={reduce ? undefined : { rotate: 360 }}
+        transition={{ repeat: Infinity, ease: "linear", duration: connecting ? 3 : 10 }}
+      >
+        <motion.path initial={false} animate={{ d: shapePath(connecting ? "clover" : "cookie") }} transition={{ type: "spring", stiffness: 200, damping: 20 }} fill="currentColor" />
+      </motion.svg>
+      {!reduce && (
+        <motion.div className="absolute inset-0" animate={{ rotate: 360 }} transition={{ repeat: Infinity, ease: "linear", duration: connecting ? 1.2 : 3.6 }}>
+          <span className={cn("absolute top-0 left-1/2 size-2 -translate-x-1/2 rounded-full", connecting ? "bg-mint-strong" : "bg-lavender-foreground")} />
+        </motion.div>
+      )}
+      <div className="absolute inset-[22%] flex items-center justify-center">
+        <Avatar profile={me} size={Math.round(size * 0.56)} ring />
+      </div>
+    </div>
   )
 }
 
@@ -114,19 +163,6 @@ function CopyInviteButton({ engine, disabled, mobile }: { engine: ShareHatSessio
         </motion.span>
       </AnimatePresence>
     </Button>
-  )
-}
-
-function WaitingLine({ state }: { state: SessionState }) {
-  if (state.peerLeft) return <p role="status" className="text-sm text-muted-foreground"><strong className="font-medium text-foreground">{state.peerLeft} left.</strong> They can rejoin with the same code.</p>
-  return (
-    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-      <span className="relative flex size-2">
-        <span className="absolute inline-flex size-full animate-ping rounded-full bg-mint-strong opacity-60" />
-        <span className="relative inline-flex size-2 rounded-full bg-mint-strong" />
-      </span>
-      {state.status === "connecting" ? "Connecting…" : "Waiting for the other device"}
-    </p>
   )
 }
 

@@ -1,4 +1,5 @@
 import { io, type Socket } from "socket.io-client"
+import { myProfile, profileFromString, sanitizeProfile, type Profile } from "@/lib/identity"
 import { describeThisDevice } from "@/lib/device"
 
 /*
@@ -71,6 +72,8 @@ export interface SessionState {
   expiresAt: number | null
   route: "direct" | "relay" | null
   peerName: string | null
+  /** The other side's fun name + avatar. */
+  peerProfile: Profile | null
   items: TimelineItem[]
   joinError: { code: string; reason: JoinErrorReason } | null
   endReason: EndReason | null
@@ -136,6 +139,7 @@ export class ShareHatSession {
     expiresAt: null,
     route: null,
     peerName: null,
+    peerProfile: null,
     items: [],
     joinError: null,
     endReason: null,
@@ -198,6 +202,7 @@ export class ShareHatSession {
         expiresAt: meta?.expiresAt ?? Date.now() + 30 * 60_000,
         route: null,
         peerName: null,
+    peerProfile: null,
         endReason: null,
         peerLeft: null,
       })
@@ -276,10 +281,10 @@ export class ShareHatSession {
     })
 
     socket.on("device-disconnected", () => {
-      const name = this.state.peerName ?? "The other device"
+      const name = this.state.peerProfile?.name ?? this.state.peerName ?? "The other device"
       this.teardownPeer(true)
       this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "leave", text: `${name} disconnected` })
-      this.set({ status: "waiting", route: null, peerLeft: name, peerName: null })
+      this.set({ status: "waiting", route: null, peerLeft: name, peerName: null, peerProfile: null })
     })
 
     socket.on("room-ended", (info?: { code?: string; reason?: string }) => {
@@ -479,7 +484,7 @@ export class ShareHatSession {
       if (dc !== this.dc) return
       this.clearWatchdog()
       this.set({ status: "connected" })
-      dc.send(JSON.stringify({ type: "hello", device: describeThisDevice() }))
+      dc.send(JSON.stringify({ type: "hello", device: describeThisDevice(), profile: myProfile() }))
       // Flush messages typed before the channel opened.
       const queued = this.state.items.filter((i): i is TextItem => i.kind === "text" && i.state === "queued")
       for (const q of queued) dc.send(JSON.stringify({ type: "text", id: q.id, text: q.text }))
@@ -529,8 +534,9 @@ export class ShareHatSession {
       }
       if (msg.type === "hello" && typeof msg.device === "string") {
         const name = msg.device.slice(0, 60)
-        this.set({ peerName: name })
-        this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "join", text: `${name} joined` })
+        const profile = sanitizeProfile(msg.profile) ?? profileFromString(name)
+        this.set({ peerName: name, peerProfile: profile })
+        this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "join", text: `${profile.name} joined` })
         this.opts.onPeerJoined?.(name)
       } else if (msg.type === "text" && typeof msg.text === "string") {
         const item: TextItem = { kind: "text", id: uid(), dir: "in", text: msg.text, ts: Date.now(), state: "received" }
@@ -678,7 +684,7 @@ export class ShareHatSession {
   private resetForNewRoom() {
     this.teardownPeer()
     this.pendingJoin = null
-    this.set({ status: "starting", role: null, roomCode: "", expiresAt: null, route: null, peerName: null, joinError: null, endReason: null, peerLeft: null, joiningCode: "" })
+    this.set({ status: "starting", role: null, roomCode: "", expiresAt: null, route: null, peerName: null, peerProfile: null, joinError: null, endReason: null, peerLeft: null, joiningCode: "" })
   }
 
   private endLocally(reason: EndReason) {

@@ -12,6 +12,8 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { motion } from "motion/react"
+import { Avatar } from "@/components/sharehat/Avatar"
+import { myProfile } from "@/lib/identity"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -38,7 +40,6 @@ export default function AppPage() {
 
   const [view, setView] = useState<View>("connect")
   const [filter, setFilter] = useState<Filter>("all")
-  const [pairTab, setPairTab] = useState(() => (isTouchDevice() ? "join" : "show"))
   const [scanOpen, setScanOpen] = useState(false)
   const [endOpen, setEndOpen] = useState(false)
   const [howOpen, setHowOpen] = useState(false)
@@ -89,8 +90,8 @@ export default function AppPage() {
   )
 
   return (
-    <div className="min-h-dvh bg-page lg:p-6">
-      <div className="mx-auto flex h-dvh max-w-[1392px] bg-shell lg:h-[calc(100dvh-3rem)] lg:rounded-[28px] lg:p-2 lg:shadow-[0_30px_60px_-30px_rgba(17,17,17,.25)]">
+    <div className="h-dvh bg-shell">
+      <div className="flex h-dvh">
         {/* Desktop sidebar */}
         {collapsed ? (
           <div className="hidden w-14 flex-col items-center gap-4 py-4 lg:flex">
@@ -103,7 +104,7 @@ export default function AppPage() {
           <aside className="hidden w-[232px] shrink-0 lg:flex">{sidebar}</aside>
         )}
 
-        <main className="flex min-w-0 flex-1 flex-col bg-background lg:rounded-[22px]">
+        <main className="flex min-w-0 flex-1 flex-col bg-background lg:border-l lg:border-black/5">
           {/* Top bar */}
           <header className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 lg:m-4 lg:mx-7 lg:mb-0 lg:h-12 lg:rounded-2xl lg:border lg:px-4 lg:py-0 lg:pr-2">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -141,8 +142,6 @@ export default function AppPage() {
               view={view}
               filter={filter}
               setFilter={setFilter}
-              pairTab={pairTab}
-              setPairTab={setPairTab}
               onScan={() => setScanOpen(true)}
               onGoConnect={() => go("connect")}
             />
@@ -171,7 +170,7 @@ export default function AppPage() {
         </main>
       </div>
 
-      <QrScanner open={scanOpen} onOpenChange={setScanOpen} onCode={(c) => engine.join(c)} onTypeInstead={() => (setView("connect"), setPairTab("join"))} />
+      <QrScanner open={scanOpen} onOpenChange={setScanOpen} onCode={(c) => engine.join(c)} onTypeInstead={() => setView("connect")} />
       <EndSessionDialog open={endOpen} onOpenChange={setEndOpen} onConfirm={() => engine.endSession()} unsaved={engine.unsavedFiles()} connected={state.status === "connected"} />
       <HowItWorksDialog open={howOpen} onOpenChange={setHowOpen} />
     </div>
@@ -184,8 +183,6 @@ function Content(props: {
   view: View
   filter: Filter
   setFilter: (f: Filter) => void
-  pairTab: string
-  setPairTab: (t: string) => void
   onScan: () => void
   onGoConnect: () => void
 }) {
@@ -193,7 +190,7 @@ function Content(props: {
   const scroll = "flex-1 overflow-y-auto px-4 py-6 md:px-7"
 
   if (state.status === "offline" && !state.roomCode) return <div className={scroll}><OfflinePanel /></div>
-  if (state.status === "ended" && state.joinError) return <div className={scroll}><LinkErrorPanel state={state} engine={engine} onTypeCode={() => (engine.startNewSession(), props.setPairTab("join"))} /></div>
+  if (state.status === "ended" && state.joinError) return <div className={scroll}><LinkErrorPanel state={state} engine={engine} onTypeCode={() => engine.startNewSession()} /></div>
   if (state.status === "ended") return <div className={scroll}><EndedPanel state={state} engine={engine} /></div>
   if (state.status === "failed") return <div className={scroll}><FailedPanel engine={engine} /></div>
   const guestConnecting = (state.role === "guest" && state.status === "connecting") || (state.joinedFromLink && (state.status === "joining" || state.status === "starting"))
@@ -205,7 +202,7 @@ function Content(props: {
         {state.status === "connected" ? (
           <ConnectedSummary state={state} />
         ) : (
-          <PairingPanel state={state} engine={engine} onScan={props.onScan} tab={props.pairTab} onTabChange={props.setPairTab} mobile={typeof window !== "undefined" && window.innerWidth < 768} />
+          <PairingPanel state={state} engine={engine} onScan={props.onScan} mobile={typeof window !== "undefined" && window.innerWidth < 768} />
         )}
       </div>
     )
@@ -216,10 +213,12 @@ function Content(props: {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pt-5 pb-4 md:px-7">
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-2xl font-semibold tracking-tight md:text-[28px]">{connected ? state.peerName ?? "Connected device" : "Not connected yet"}</h1>
-          <p className="text-sm text-muted-foreground">
-            {connected ? (state.route === "relay" ? "Connected via relay · encrypted" : "Connected directly · encrypted") : (
+        <div className="flex min-w-0 items-center gap-3">
+          {connected && state.peerProfile && <Avatar profile={state.peerProfile} size={44} />}
+          <div className="min-w-0">
+          <h1 className="truncate text-2xl font-semibold tracking-tight md:text-[28px]">{connected ? state.peerProfile?.name ?? "Connected device" : "Not connected yet"}</h1>
+          <p className="truncate text-sm text-muted-foreground">
+            {connected ? `${state.peerName ? `${state.peerName} · ` : ""}${state.route === "relay" ? "via relay · encrypted" : "direct · encrypted"}` : (
               <>
                 Not connected.{" "}
                 <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={props.onGoConnect}>
@@ -228,6 +227,7 @@ function Content(props: {
               </>
             )}
           </p>
+          </div>
         </div>
         <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)} className="max-lg:hidden">
           <TabsList aria-label="Show">
@@ -239,6 +239,8 @@ function Content(props: {
       </div>
       <section className="min-h-0 flex-1 overflow-y-auto border-t pt-5" aria-label="Messages and files">
         <Conversation
+          me={myProfile()}
+          peer={state.peerProfile}
           items={state.items}
           engine={engine}
           filter={filter}
@@ -263,8 +265,13 @@ function ConnectedSummary({ state }: { state: SessionState }) {
     <div className="flex max-w-xl flex-col gap-4">
       <h1 className="text-[28px] font-semibold tracking-tight">You’re connected</h1>
       <div className="rounded-3xl bg-mint p-6 text-mint-foreground">
-        <p className="text-lg font-semibold">{state.peerName ?? "The other device"}</p>
-        <p className="mt-1 opacity-90">{state.route === "relay" ? "Via relay · encrypted" : "Direct · encrypted"}</p>
+        <div className="flex items-center gap-3">
+          {state.peerProfile && <Avatar profile={state.peerProfile} size={48} ring />}
+          <div className="min-w-0">
+            <p className="truncate text-lg font-semibold">{state.peerProfile?.name ?? "The other device"}</p>
+            <p className="truncate text-sm opacity-90">{state.peerName ? `${state.peerName} · ` : ""}{state.route === "relay" ? "via relay · encrypted" : "direct · encrypted"}</p>
+          </div>
+        </div>
         <p className="tabular mt-4 text-sm">Room {formatCode(state.roomCode)}</p>
       </div>
       <p className="text-sm text-muted-foreground">One room, two devices. End this session to pair another.</p>
@@ -307,6 +314,13 @@ function Sidebar({ state, engine, nav, canEnd, onEnd, onHow, onCollapse }: { sta
 
       {state.roomCode && state.status !== "ended" && (
         <div className="mt-auto flex flex-col gap-3 rounded-2xl bg-white/70 p-3.5">
+          <div className="flex items-center gap-2.5">
+            <Avatar profile={myProfile()} size={32} />
+            <div className="min-w-0 leading-tight">
+              <p className="text-[11px] text-muted-foreground">You’re</p>
+              <p className="truncate text-[13px] font-semibold">{myProfile().name}</p>
+            </div>
+          </div>
           <div className="flex items-center justify-between">
             <span className="tabular text-[15px] font-semibold tracking-wider">{formatCode(state.roomCode)}</span>
             <Button variant="white" size="sm" className="h-7 text-[11px] pointer-coarse:h-10" onClick={() => shareInvite(engine)}>
