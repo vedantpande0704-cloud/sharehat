@@ -1,46 +1,64 @@
-import { FileArchiveIcon, FileAudioIcon, FileCodeIcon, FileIcon, FileImageIcon, FileSpreadsheetIcon, FileTextIcon, FileVideoIcon, PackageIcon, PresentationIcon, type LucideIcon } from "lucide-react"
-import { extLabel, fileKind, KIND_STYLE, type FileKind } from "@/lib/fileTypes"
+import { fileExt, fileKind, KIND_STYLE, type FileKind } from "@/lib/fileTypes"
 import { cn } from "@/lib/utils"
 
-const GLYPH: Record<FileKind, LucideIcon> = {
-  pdf: FileTextIcon,
-  image: FileImageIcon,
-  video: FileVideoIcon,
-  audio: FileAudioIcon,
-  doc: FileTextIcon,
-  sheet: FileSpreadsheetIcon,
-  slides: PresentationIcon,
-  archive: FileArchiveIcon,
-  code: FileCodeIcon,
-  app: PackageIcon,
-  other: FileIcon,
+// ShareHat's own file icon set, bundled by Vite (works on the site, static build and extension).
+const files = import.meta.glob<string>("../../assets/file-icons/*.svg", { eager: true, import: "default", query: "?url" })
+const ICON = Object.fromEntries(Object.entries(files).map(([p, url]) => [p.split("/").pop()!.replace(".svg", ""), url])) as Record<string, string>
+
+/** Extensions that have an icon of their own. */
+const BY_EXT: Record<string, string> = {
+  pdf: "pdf",
+  css: "css", scss: "css", less: "css",
+  html: "html", htm: "html",
+  js: "js", jsx: "js", mjs: "js", cjs: "js",
+  json: "json",
+  java: "java", kt: "java",
+  sql: "sql",
+  xml: "xml",
+  rss: "rss",
+  zip: "zip", "7z": "zip", tar: "zip", gz: "zip", tgz: "zip", bz2: "zip", xz: "zip",
+  rar: "rar",
+  dmg: "dmg", pkg: "dmg",
+  exe: "exe", msi: "exe", apk: "exe", deb: "exe", appimage: "exe", iso: "exe",
+  ppt: "pptx", pptx: "pptx", key: "pptx", odp: "pptx",
+  doc: "doc", docx: "doc", rtf: "doc", odt: "doc", pages: "doc", epub: "doc",
+  txt: "text", md: "text", log: "text",
+  xls: "excle", xlsx: "excle", csv: "excle", tsv: "excle", ods: "excle", numbers: "excle",
+  gif: "img-gif", svg: "img-svg", tif: "img-tiff", tiff: "img-tiff", webp: "img-webp", eps: "img-eps",
+  mov: "shortvideo", m4v: "shortvideo", "3gp": "shortvideo",
 }
 
-/**
- * A little document: tinted page with a folded corner, a category glyph and an
- * extension badge ("PDF", "DOCX"). Readable on any pastel card.
- */
+/** Otherwise, by category. */
+const BY_KIND: Record<FileKind, string> = {
+  pdf: "pdf",
+  image: "image",
+  video: "video",
+  audio: "audio",
+  doc: "doc",
+  sheet: "excle",
+  slides: "pptx",
+  archive: "zip",
+  code: "code",
+  app: "exe",
+  other: "text",
+}
+
+export function fileIconUrl(name: string, mime?: string) {
+  return ICON[BY_EXT[fileExt(name)] ?? BY_KIND[fileKind(name, mime)]] ?? ICON.text
+}
+
 export function FileTypeIcon({ name, mime, size = 44, className }: { name: string; mime?: string; size?: number; className?: string }) {
   const kind = fileKind(name, mime)
-  const s = KIND_STYLE[kind]
-  const Glyph = GLYPH[kind]
-  const label = extLabel(name)
-  const h = Math.round(size * 1.18)
+  const ext = fileExt(name).toUpperCase()
   return (
-    <span className={cn("relative inline-flex shrink-0", className)} style={{ width: size, height: h }} role="img" aria-label={`${s.label}, ${label}`}>
-      <svg viewBox="0 0 40 47" width={size} height={h} aria-hidden className="drop-shadow-[0_1px_1.5px_rgba(17,17,17,.12)]">
-        <path d="M6 0.5h20.5L39.5 13.5V41a5.5 5.5 0 0 1-5.5 5.5H6A5.5 5.5 0 0 1 .5 41V6A5.5 5.5 0 0 1 6 .5z" fill="#fff" />
-        <path d="M6 0.5h20.5L39.5 13.5V41a5.5 5.5 0 0 1-5.5 5.5H6A5.5 5.5 0 0 1 .5 41V6A5.5 5.5 0 0 1 6 .5z" fill={s.soft} fillOpacity=".55" stroke={s.strong} strokeOpacity=".35" strokeWidth="1" />
-        <path d="M26.5 0.5V9a4.5 4.5 0 0 0 4.5 4.5h8.5z" fill={s.strong} fillOpacity=".4" />
-      </svg>
-      <Glyph aria-hidden className="absolute" style={{ color: s.strong, width: size * 0.46, height: size * 0.46, left: size * 0.22, top: size * 0.24 }} strokeWidth={2.1} />
-      <span
-        aria-hidden
-        className="tabular absolute flex items-center justify-center rounded-[4px] font-bold tracking-wide text-white"
-        style={{ background: s.strong, left: -size * 0.08, bottom: size * 0.1, height: Math.max(12, size * 0.32), minWidth: size * 0.62, padding: `0 ${Math.max(2, size * 0.07)}px`, fontSize: Math.max(7, size * (label.length > 3 ? 0.2 : 0.23)) }}
-      >
-        {label}
-      </span>
-    </span>
+    <img
+      src={fileIconUrl(name, mime)}
+      alt={`${KIND_STYLE[kind].label}${ext ? `, ${ext}` : ""}`}
+      width={size}
+      height={size}
+      draggable={false}
+      className={cn("shrink-0 drop-shadow-[0_1px_1.5px_rgba(17,17,17,.12)] select-none", className)}
+      style={{ width: size, height: size }}
+    />
   )
 }

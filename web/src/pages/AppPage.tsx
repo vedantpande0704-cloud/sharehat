@@ -8,12 +8,14 @@ import {
   MessageSquareIcon,
   PanelLeftIcon,
   PuzzleIcon,
+  RefreshCwIcon,
   ShieldIcon,
   type LucideIcon,
 } from "lucide-react"
 import { motion } from "motion/react"
 import { Avatar } from "@/components/sharehat/Avatar"
 import { myProfile } from "@/lib/identity"
+import { Shape } from "@/components/sharehat/Shapes"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -56,7 +58,8 @@ export default function AppPage() {
   useEffect(() => {
     const now = state.status === "connected"
     if (now && !wasConnected.current) setView("chat")
-    if ((state.status === "waiting" && wasConnected.current) || state.status === "ended") setView("connect")
+    // A drop keeps you in the chat with a Reconnect button; only a finished session goes back.
+    if (state.status === "ended") setView("connect")
     wasConnected.current = now
   }, [state.status])
 
@@ -192,7 +195,7 @@ function Content(props: {
   if (state.status === "offline" && !state.roomCode) return <div className={scroll}><OfflinePanel /></div>
   if (state.status === "ended" && state.joinError) return <div className={scroll}><LinkErrorPanel state={state} engine={engine} onTypeCode={() => engine.startNewSession()} /></div>
   if (state.status === "ended") return <div className={scroll}><EndedPanel state={state} engine={engine} /></div>
-  if (state.status === "failed") return <div className={scroll}><FailedPanel engine={engine} /></div>
+  if (state.status === "failed" && !(view === "chat" && state.everConnected)) return <div className={scroll}><FailedPanel engine={engine} /></div>
   const guestConnecting = (state.role === "guest" && state.status === "connecting") || (state.joinedFromLink && (state.status === "joining" || state.status === "starting"))
   if (guestConnecting) return <div className={scroll}><JoiningPanel state={state} engine={engine} /></div>
 
@@ -214,11 +217,11 @@ function Content(props: {
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pt-5 pb-4 md:px-7">
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          {connected && state.peerProfile && <Avatar profile={state.peerProfile} size={44} />}
+          {state.everConnected && state.peerProfile && <Avatar profile={state.peerProfile} size={44} className={cn(!connected && "opacity-50 grayscale")} />}
           <div className="min-w-0">
-          <h1 className="truncate text-2xl font-semibold tracking-tight md:text-[28px]">{connected ? state.peerProfile?.name ?? "Connected device" : "Not connected yet"}</h1>
+          <h1 className="truncate text-2xl font-semibold tracking-tight md:text-[28px]">{state.everConnected ? state.peerProfile?.name ?? "Other device" : "Not connected yet"}</h1>
           <p className="truncate text-sm text-muted-foreground">
-            {connected ? `${state.peerName ? `${state.peerName} · ` : ""}${state.route === "relay" ? "via relay · encrypted" : "direct · encrypted"}` : (
+            {connected ? `${state.peerName ? `${state.peerName} · ` : ""}${state.route === "relay" ? "via relay · encrypted" : "direct · encrypted"}` : state.everConnected ? `${state.peerName ? `${state.peerName} · ` : ""}not connected` : (
               <>
                 Not connected.{" "}
                 <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={props.onGoConnect}>
@@ -252,6 +255,7 @@ function Content(props: {
           }
         />
       </section>
+      {state.everConnected && !connected && <ReconnectBar state={state} engine={engine} />}
       <Composer engine={engine} connected={connected} className="shrink-0" />
       {connected && files > 0 && (
         <p className="-mt-2 shrink-0 text-center text-xs text-muted-foreground">Files stay only in this tab. Save them before you end.</p>
@@ -336,5 +340,36 @@ function Sidebar({ state, engine, nav, canEnd, onEnd, onHow, onCollapse }: { sta
         </div>
       )}
     </div>
+  )
+}
+
+/** Shown in the chat when the link drops: who it was, what's happening, and one button to fix it. */
+function ReconnectBar({ state, engine }: { state: SessionState; engine: ShareHatSession }) {
+  const trying = state.status === "connecting" || state.status === "joining"
+  const name = state.peerProfile?.name ?? state.peerLeft ?? "the other device"
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="flex shrink-0 flex-wrap items-center gap-3 rounded-2xl bg-lavender px-4 py-3 text-lavender-foreground"
+      role="status"
+      aria-live="polite"
+    >
+      <Shape shape={trying ? "flower" : "gem"} spin={trying ? "fast" : undefined} size={18} />
+      <p className="min-w-0 flex-1 text-sm">
+        {trying ? (
+          <>
+            <strong className="font-semibold">Reconnecting to {name}…</strong> Keep ShareHat open on both devices.
+          </>
+        ) : (
+          <>
+            <strong className="font-semibold">Lost connection to {name}.</strong> Your chat is still here. Messages you type will send once you’re back.
+          </>
+        )}
+      </p>
+      <Button size="sm" className="h-9 px-4 pointer-coarse:h-11" onClick={() => engine.reconnect()} disabled={trying}>
+        <RefreshCwIcon className={cn(trying && "animate-spin")} /> {trying ? "Reconnecting" : "Reconnect"}
+      </Button>
+    </motion.div>
   )
 }

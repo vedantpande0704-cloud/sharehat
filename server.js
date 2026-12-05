@@ -166,12 +166,15 @@ const ROOM_TTL_MS   = 30 * 60 * 1000; // 30 minutes
 const closedRooms     = new Map(); // code -> { reason: 'expired'|'ended', at }
 const CLOSED_MEMORY_MS = 2 * 60 * 60 * 1000;
 function closeRoom(code, reason) {
+  const room = rooms.get(code);
+  if (room && room.hostGrace) clearTimeout(room.hostGrace);
   rooms.delete(code);
   closedRooms.set(code, { reason, at: Date.now() });
 }
 
 // ── ROOM CODE PROTOCOL ───────────────────────────────────────────────────────
 const ROOM_CODE_MAX   = 10;
+const HOST_GRACE_MS   = 2 * 60 * 1000; // how long a dropped host can come back
 const ROOM_CODE_REGEX = /^[A-Z0-9]{3,10}$/;
 
 function generateRoomCode() {
@@ -216,15 +219,20 @@ io.on('connection', (socket) => {
     do { code = generateRoomCode(); tries++; } while (rooms.has(code) && tries < 20);
 
     const now = Date.now();
+    const hostToken = crypto.randomBytes(16).toString('hex');
     rooms.set(code, {
       hostId:    socket.id,
       peerId:    null,
+      hostToken,
+      peerToken: null,
+      hostGrace: null,
       createdAt: now,
       expiresAt: now + ROOM_TTL_MS
     });
 
     socket.join(code);
-    socket.emit('room-created', code, { expiresAt: now + ROOM_TTL_MS });
+    // The token lets this device take its seat back after a network blip.
+    socket.emit('room-created', code, { expiresAt: now + ROOM_TTL_MS, token: hostToken });
   });
 
   // ── Join Room ──────────────────────────────────────────────────────────────
@@ -245,14 +253,52 @@ io.on('connection', (socket) => {
     }
     if (room.peerId)               return fail('full', code);     // 2-device cap
     if (socket.id === room.hostId) return fail('own-room', code); // Can't join your own room
+    if (!room.hostId)              return fail('not-found', code); // host is away
 
     room.peerId = socket.id;
+    room.peerToken = crypto.randomBytes(16).toString('hex');
     socket.join(code);
 
     const peerCount = 2;
     const info = { roomCode: code, peerCount, expiresAt: room.expiresAt };
-    socket.emit('device-connected',        info);
+    socket.emit('device-connected',        { ...info, token: room.peerToken });
     socket.to(code).emit('device-connected', info);
+  });
+
+  // ── Resume (same device comes back after a blip, or taps Reconnect) ────────
+  socket.on('resume-room', (payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const { code, token } = payload;
+    const renegotiate = payload.renegotiate !== false;
+    if (typeof code !== 'string' || typeof token !== 'string' || token.length !== 32) return;
+    if (!signalingLimiter.isAllowed(socket.id)) return;
+    const room = rooms.get(code);
+    if (!room) {
+      const closed = closedRooms.get(code);
+      return socket.emit('resume-failed', { code, reason: closed ? closed.reason : 'not-found' });
+    }
+    let other;
+    if (token === room.hostToken) {
+      room.hostId = socket.id;
+      if (room.hostGrace) { clearTimeout(room.hostGrace); room.hostGrace = null; }
+      other = room.peerId;
+    } else if (room.peerToken && token === room.peerToken) {
+      if (room.peerId && room.peerId !== socket.id && io.sockets.sockets.get(room.peerId)) {
+        return socket.emit('resume-failed', { code, reason: 'full' });
+      }
+      room.peerId = socket.id;
+      other = room.hostId;
+    } else {
+      return socket.emit('resume-failed', { code, reason: 'not-found' });
+    }
+    socket.join(code);
+    const info = { roomCode: code, peerCount: other ? 2 : 1, expiresAt: room.expiresAt, renegotiate };
+    if (other) {
+      socket.emit('device-connected', info);
+      socket.to(code).emit('device-connected', info);
+    } else {
+      socket.emit('room-resumed', info);
+    }
   });
 
   // ── WebRTC Signaling (Strict Authorization & Structure Validation) ─────────
@@ -344,9 +390,15 @@ io.on('connection', (socket) => {
       if (!room) return;
 
       if (room.hostId === socket.id) {
-        // Host disconnected — close the entire room
-        socket.to(roomCode).emit('room-ended', { code: roomCode, reason: 'host-left' });
-        closeRoom(roomCode, 'ended');
+        // Host dropped. Phones sleep and networks switch, so hold the room for a while before closing it.
+        room.hostId = null;
+        socket.to(roomCode).emit('device-disconnected', { remainingPeers: 1 });
+        if (room.hostGrace) clearTimeout(room.hostGrace);
+        room.hostGrace = setTimeout(() => {
+          if (rooms.get(roomCode) !== room || room.hostId) return;
+          io.to(roomCode).emit('room-ended', { code: roomCode, reason: 'host-left' });
+          closeRoom(roomCode, 'ended');
+        }, HOST_GRACE_MS);
       } else if (room.peerId === socket.id) {
         // Peer disconnected — free the slot, notify host
         room.peerId = null;

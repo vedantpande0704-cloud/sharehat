@@ -1,11 +1,10 @@
 import { useRef, useState } from "react"
-import { AnimatePresence, motion, useReducedMotion } from "motion/react"
+import { AnimatePresence, motion } from "motion/react"
 import { CheckIcon, CircleAlertIcon, LinkIcon, RefreshCwIcon, ScanLineIcon, WifiOffIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Avatar } from "./Avatar"
-import { shapePath, type ShapeName } from "./Shapes"
-import { myProfile, type Profile } from "@/lib/identity"
+import { myProfile } from "@/lib/identity"
 import { CodeTiles } from "./CodeTiles"
 import { QrCode } from "./QrCode"
 import { JoinForm, joinErrorCopy } from "./JoinForm"
@@ -36,7 +35,7 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
     <section aria-labelledby="share-title" className="flex min-w-0 flex-wrap items-center gap-x-10 gap-y-6 rounded-3xl border p-5 md:p-8">
       <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-5">
         <div className="flex items-center gap-4">
-          <Searching me={me} connecting={state.status === "connecting"} size={mobile ? 64 : 76} />
+          <Avatar profile={me} size={mobile ? 56 : 64} />
           <div className="min-w-0">
             <h2 id="share-title" className="text-lg font-semibold tracking-tight">
               {state.status === "connecting" ? "Found it. Connecting…" : state.peerLeft ? `${state.peerLeft} left` : "Looking for your other device"}
@@ -89,46 +88,6 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
         </>
       )}
       <p className="text-center text-xs text-muted-foreground">Encrypted in transit · Nothing stored · Room closes in 30 minutes</p>
-    </div>
-  )
-}
-
-/** Your avatar with Material-style shapes rippling out: something is happening. */
-export function Searching({ me, connecting, size = 76 }: { me: Profile; connecting?: boolean; size?: number }) {
-  const reduce = useReducedMotion()
-  const rings: ShapeName[] = ["cookie", "flower", "clover"]
-  const tone = connecting ? "text-mint-strong" : "text-lavender-foreground"
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }} aria-hidden>
-      {!reduce &&
-        rings.map((r, i) => (
-          <motion.svg
-            key={r}
-            viewBox="0 0 24 24"
-            className={cn("absolute inset-0 size-full", tone)}
-            initial={{ scale: 0.6, opacity: 0, rotate: 0 }}
-            animate={{ scale: [0.6, 1.35], opacity: [0.6, 0], rotate: [0, 45] }}
-            transition={{ repeat: Infinity, duration: connecting ? 1.4 : 2.8, delay: i * (connecting ? 0.45 : 0.9), ease: "easeOut" }}
-          >
-            <path d={shapePath(r)} fill="none" stroke="currentColor" strokeWidth={0.7} />
-          </motion.svg>
-        ))}
-      <motion.svg
-        viewBox="0 0 24 24"
-        className={cn("absolute inset-[6%] size-[88%]", connecting ? "text-mint" : "text-lavender")}
-        animate={reduce ? undefined : { rotate: 360 }}
-        transition={{ repeat: Infinity, ease: "linear", duration: connecting ? 3 : 10 }}
-      >
-        <motion.path initial={false} animate={{ d: shapePath(connecting ? "clover" : "cookie") }} transition={{ type: "spring", stiffness: 200, damping: 20 }} fill="currentColor" />
-      </motion.svg>
-      {!reduce && (
-        <motion.div className="absolute inset-0" animate={{ rotate: 360 }} transition={{ repeat: Infinity, ease: "linear", duration: connecting ? 1.2 : 3.6 }}>
-          <span className={cn("absolute top-0 left-1/2 size-2 -translate-x-1/2 rounded-full", connecting ? "bg-mint-strong" : "bg-lavender-foreground")} />
-        </motion.div>
-      )}
-      <div className="absolute inset-[22%] flex items-center justify-center">
-        <Avatar profile={me} size={Math.round(size * 0.56)} ring />
-      </div>
     </div>
   )
 }

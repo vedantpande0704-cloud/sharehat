@@ -18,6 +18,9 @@ const CHUNK_SIZE = 64 * 1024
 const BUFFER_HIGH = 1024 * 1024 // pause sending above 1 MB buffered
 const BUFFER_LOW = 256 * 1024 // resume below 256 KB
 const CONNECT_TIMEOUT_MS = 30_000
+const HEARTBEAT_MS = 3_000
+const HEARTBEAT_DEAD_MS = 10_000
+const PROBE_MS = 4_000
 const PROGRESS_EMIT_MS = 120
 
 export type Status =
@@ -74,6 +77,8 @@ export interface SessionState {
   peerName: string | null
   /** The other side's fun name + avatar. */
   peerProfile: Profile | null
+  /** We have been connected to someone in this room (keep the chat on screen if it drops). */
+  everConnected: boolean
   items: TimelineItem[]
   joinError: { code: string; reason: JoinErrorReason } | null
   endReason: EndReason | null
@@ -123,6 +128,11 @@ export class ShareHatSession {
   private iceConfig: RTCConfiguration | null = null
   private pendingIce: RTCIceCandidateInit[] = []
   private listeners = new Set<Listener>()
+  private token = ""
+  private restoring = false
+  private heartbeat: ReturnType<typeof setInterval> | null = null
+  private lastSeen = 0
+  private onVisible: (() => void) | null = null
   private watchdog: ReturnType<typeof setTimeout> | null = null
   private pendingJoin: string | null = null
   private ownRoom = ""
@@ -140,6 +150,7 @@ export class ShareHatSession {
     route: null,
     peerName: null,
     peerProfile: null,
+    everConnected: false,
     items: [],
     joinError: null,
     endReason: null,
@@ -161,6 +172,9 @@ export class ShareHatSession {
 
   private set(patch: Partial<SessionState>) {
     this.state = { ...this.state, ...patch }
+    const st = this.state
+    if (st.roomCode && st.role && this.token && st.status !== "ended") saveSeat({ code: st.roomCode, role: st.role, token: this.token, everConnected: st.everConnected })
+    else if (st.status === "ended") clearSeat()
     this.listeners.forEach((l) => l())
   }
   private updateItem<T extends TimelineItem>(id: string, patch: Partial<T>) {
@@ -178,10 +192,21 @@ export class ShareHatSession {
 
     socket.on("connect", () => {
       if (this.state.status === "offline") this.set({ status: "starting" })
-      // Reconnects after a network blip can't resume a WebRTC session, so only act on the first connect.
-      if (this.state.roomCode) return
+      // Back after a network blip: take our seat in the same room again.
+      if (this.state.roomCode) {
+        if (this.state.status !== "ended") this.resume()
+        return
+      }
       const room = this.opts.initialRoom?.trim().toUpperCase()
-      if (room) {
+      const seat = !room ? loadSeat() : null
+      if (seat) {
+        // This tab was in a room a moment ago (reloaded, or the phone discarded it): go back to the same device.
+        this.token = seat.token
+        this.restoring = true
+        if (seat.role === "host") this.ownRoom = seat.code
+        this.set({ role: seat.role, roomCode: seat.code, everConnected: seat.everConnected })
+        this.resume()
+      } else if (room) {
         this.set({ joinedFromLink: true })
         this.join(room)
       } else {
@@ -192,9 +217,10 @@ export class ShareHatSession {
       if (!this.state.roomCode) this.set({ status: "offline" })
     })
 
-    socket.on("room-created", (code: string, meta?: { expiresAt?: number }) => {
+    socket.on("room-created", (code: string, meta?: { expiresAt?: number; token?: string }) => {
       this.teardownPeer()
       this.ownRoom = code
+      this.token = meta?.token ?? ""
       this.set({
         status: "waiting",
         role: "host",
@@ -202,7 +228,8 @@ export class ShareHatSession {
         expiresAt: meta?.expiresAt ?? Date.now() + 30 * 60_000,
         route: null,
         peerName: null,
-    peerProfile: null,
+        peerProfile: null,
+        everConnected: false,
         endReason: null,
         peerLeft: null,
       })
@@ -224,7 +251,12 @@ export class ShareHatSession {
       })
     })
 
-    socket.on("device-connected", async (info: { roomCode: string; expiresAt?: number }) => {
+    socket.on("device-connected", async (info: { roomCode: string; expiresAt?: number; token?: string; renegotiate?: boolean }) => {
+      if (info.token) this.token = info.token
+      this.restoring = false
+      // Only a signaling link blipped and the direct channel is still fine: nothing to do.
+      if (info.renegotiate === false && this.dc?.readyState === "open" && this.state.status === "connected") return
+      if (this.dc) this.teardownPeer(true)
       const asGuest = this.pendingJoin && info.roomCode === this.pendingJoin
       if (asGuest) {
         // Our own empty room is no longer needed once we're in theirs.
@@ -281,11 +313,38 @@ export class ShareHatSession {
     })
 
     socket.on("device-disconnected", () => {
-      const name = this.state.peerProfile?.name ?? this.state.peerName ?? "The other device"
-      this.teardownPeer(true)
-      this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "leave", text: `${name} disconnected` })
-      this.set({ status: "waiting", route: null, peerLeft: name, peerName: null, peerProfile: null })
+      // Their link to our server dropped. If the direct channel still answers, nothing changes for us.
+      if (this.dc?.readyState === "open" && this.state.status === "connected") return this.probe()
+      this.peerLost()
     })
+
+    socket.on("room-resumed", (info: { expiresAt?: number }) => {
+      this.restoring = false
+      this.set({ status: "waiting", expiresAt: info.expiresAt ?? this.state.expiresAt })
+      this.clearWatchdog()
+    })
+    socket.on("resume-failed", (info: { reason?: string }) => {
+      this.clearWatchdog()
+      if (this.restoring) {
+        // The old room is gone; quietly start fresh.
+        this.restoring = false
+        clearSeat()
+        this.ownRoom = ""
+        this.resetForNewRoom()
+        socket.emit("create-room")
+        return
+      }
+      if (this.state.role === "guest" || info.reason !== "full") this.endLocally(info.reason === "expired" ? "expired" : "host-left")
+      else this.set({ status: "failed" })
+    })
+
+    // Phones pause tabs in the background; reconnect as soon as the page is visible again.
+    if (typeof document !== "undefined") {
+      this.onVisible = () => {
+        if (document.visibilityState === "visible" && this.state.everConnected && this.state.status !== "connected") this.reconnect()
+      }
+      document.addEventListener("visibilitychange", this.onVisible)
+    }
 
     socket.on("room-ended", (info?: { code?: string; reason?: string }) => {
       if (info?.code && info.code !== this.state.roomCode) return // an old room of ours closing
@@ -296,6 +355,7 @@ export class ShareHatSession {
 
   destroy() {
     this.destroyed = true
+    if (this.onVisible) document.removeEventListener("visibilitychange", this.onVisible)
     this.clearWatchdog()
     this.teardownPeer()
     this.revokeUrls()
@@ -340,6 +400,39 @@ export class ShareHatSession {
     this.armWatchdog()
     if (this.state.role === "host") void this.makeOffer()
     else this.socket?.emit("webrtc-restart", this.state.roomCode)
+  }
+
+  /** Reconnect to the same device: rejoin the room if needed, then open a fresh direct channel. */
+  reconnect() {
+    if (!this.state.roomCode || this.state.status === "ended" || this.state.status === "connected") return
+    if (!this.socket?.connected) {
+      this.set({ status: "connecting" })
+      this.socket?.connect()
+      return
+    }
+    this.resume()
+  }
+
+  /** Take our seat in the room again. If our direct channel still works, keep it; otherwise ask for a new one. */
+  private resume() {
+    if (!this.token || !this.state.roomCode) return
+    const alive = this.dc?.readyState === "open" && this.state.status === "connected"
+    if (!alive) {
+      this.teardownPeer(true)
+      this.set({ status: "connecting" })
+      this.armWatchdog()
+    }
+    this.socket?.emit("resume-room", { code: this.state.roomCode, token: this.token, renegotiate: !alive })
+  }
+
+  /** The other side went away (or the channel broke). Keep the chat and who they were. */
+  private peerLost() {
+    const name = this.state.peerProfile?.name ?? this.state.peerName ?? "The other device"
+    this.teardownPeer(true)
+    if (this.state.status === "connected" || this.state.status === "connecting") {
+      this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "leave", text: `${name} lost connection` })
+    }
+    this.set({ status: "waiting", route: null, peerLeft: name })
   }
 
   endSession() {
@@ -483,7 +576,8 @@ export class ShareHatSession {
     dc.onopen = () => {
       if (dc !== this.dc) return
       this.clearWatchdog()
-      this.set({ status: "connected" })
+      this.set({ status: "connected", everConnected: true, peerLeft: null })
+      this.startHeartbeat()
       dc.send(JSON.stringify({ type: "hello", device: describeThisDevice(), profile: myProfile() }))
       // Flush messages typed before the channel opened.
       const queued = this.state.items.filter((i): i is TextItem => i.kind === "text" && i.state === "queued")
@@ -497,8 +591,49 @@ export class ShareHatSession {
     dc.onclose = () => {
       if (dc !== this.dc) return
       this.failActiveTransfers()
+      // Try once on our own; the Reconnect button is there if this doesn't work.
+      this.channelDied()
     }
-    dc.onmessage = (e) => this.onMessage(e.data)
+    dc.onmessage = (e) => {
+      this.lastSeen = Date.now()
+      this.onMessage(e.data)
+    }
+  }
+
+  /** Heartbeat: a dead channel can look "open" for up to 30 s, so ping and notice drops in ~10 s. */
+  private startHeartbeat() {
+    this.stopHeartbeat()
+    this.lastSeen = Date.now()
+    this.heartbeat = setInterval(() => {
+      if (this.dc?.readyState !== "open" || this.state.status !== "connected") return
+      try {
+        this.dc.send(JSON.stringify({ type: "ping" }))
+      } catch {
+        /* closed */
+      }
+      if (Date.now() - this.lastSeen > HEARTBEAT_DEAD_MS) this.channelDied()
+    }, HEARTBEAT_MS)
+  }
+  private stopHeartbeat() {
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    this.heartbeat = null
+  }
+  /** Ask the other side to answer now; if it doesn't within a few seconds, treat the link as gone. */
+  private probe() {
+    const sent = Date.now()
+    try {
+      this.dc?.send(JSON.stringify({ type: "ping" }))
+    } catch {
+      /* closed */
+    }
+    setTimeout(() => {
+      if (this.state.status === "connected" && this.lastSeen < sent) this.channelDied()
+    }, PROBE_MS)
+  }
+  private channelDied() {
+    if (this.state.status !== "connected") return
+    this.peerLost()
+    setTimeout(() => this.reconnect(), 800)
   }
 
   private async detectRoute() {
@@ -532,6 +667,15 @@ export class ShareHatSession {
       } catch {
         return
       }
+      if (msg.type === "ping") {
+        try {
+          this.dc?.send(JSON.stringify({ type: "pong" }))
+        } catch {
+          /* closed */
+        }
+        return
+      }
+      if (msg.type === "pong") return
       if (msg.type === "hello" && typeof msg.device === "string") {
         const name = msg.device.slice(0, 60)
         const profile = sanitizeProfile(msg.profile) ?? profileFromString(name)
@@ -658,6 +802,7 @@ export class ShareHatSession {
 
   private teardownPeer(keepItems = false) {
     this.clearWatchdog()
+    this.stopHeartbeat()
     this.failActiveTransfers()
     if (this.dc) {
       this.dc.onopen = this.dc.onclose = this.dc.onmessage = null
@@ -682,9 +827,11 @@ export class ShareHatSession {
   }
 
   private resetForNewRoom() {
+    this.token = ""
+    clearSeat()
     this.teardownPeer()
     this.pendingJoin = null
-    this.set({ status: "starting", role: null, roomCode: "", expiresAt: null, route: null, peerName: null, peerProfile: null, joinError: null, endReason: null, peerLeft: null, joiningCode: "" })
+    this.set({ status: "starting", role: null, roomCode: "", expiresAt: null, route: null, peerName: null, peerProfile: null, everConnected: false, joinError: null, endReason: null, peerLeft: null, joiningCode: "" })
   }
 
   private endLocally(reason: EndReason) {
@@ -717,4 +864,31 @@ export function formatBytes(bytes: number, decimals = 1) {
   const sizes = ["B", "KB", "MB", "GB", "TB"]
   const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1)
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(decimals))} ${sizes[i]}`
+}
+
+// ── Seat: lets a reloaded or discarded tab rejoin the same room and device ────
+type Seat = { code: string; role: "host" | "guest"; token: string; everConnected: boolean }
+const SEAT_KEY = "sharehat.seat"
+function saveSeat(seat: Seat) {
+  try {
+    sessionStorage.setItem(SEAT_KEY, JSON.stringify(seat))
+  } catch {
+    /* storage blocked */
+  }
+}
+function loadSeat(): Seat | null {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(SEAT_KEY) || "null")
+    if (s && typeof s.code === "string" && typeof s.token === "string" && (s.role === "host" || s.role === "guest")) return s as Seat
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+function clearSeat() {
+  try {
+    sessionStorage.removeItem(SEAT_KEY)
+  } catch {
+    /* ignore */
+  }
 }
