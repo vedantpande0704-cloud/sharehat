@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { CheckIcon, CircleAlertIcon, LinkIcon, QrCodeIcon, RefreshCwIcon, ScanLineIcon, UserIcon, UsersIcon, WifiOffIcon } from "lucide-react"
+import { ArrowLeftIcon, CheckIcon, CircleAlertIcon, LinkIcon, QrCodeIcon, RefreshCwIcon, ScanLineIcon, UsersIcon, WifiOffIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Avatar } from "./Avatar"
@@ -43,32 +43,8 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
         : "Looking for your other device"
   // Room type: switch freely until someone joins.
   const canSwitch = state.role === "host" && (group ? joined.length === 0 && state.members.length === 0 : state.status === "waiting")
-  const roomType = canSwitch && (
-    <div role="radiogroup" aria-label="Room type" className="grid w-full max-w-sm grid-cols-2 rounded-full bg-muted p-1">
-      {[
-        { on: !group, label: "1-to-1", icon: <UserIcon />, act: () => engine.unmakeGroup() },
-        { on: group, label: "Group · up to 5", icon: <UsersIcon />, act: () => engine.makeGroup() },
-      ].map((o) => (
-        <button
-          key={o.label}
-          type="button"
-          role="radio"
-          aria-checked={o.on}
-          onClick={() => !o.on && o.act()}
-          className={cn("relative flex h-9 items-center justify-center gap-1.5 rounded-full text-sm font-medium transition-colors pointer-coarse:h-11 [&_svg]:size-4", o.on ? "text-foreground" : "text-muted-foreground hover:text-foreground")}
-        >
-          {o.on && <motion.span layoutId="room-type" transition={{ type: "spring", stiffness: 450, damping: 34 }} className="absolute inset-0 rounded-full bg-background shadow-[0_1px_3px_rgba(0,0,0,.12)]" />}
-          <span className="relative flex items-center gap-1.5">
-            {o.icon}
-            {o.label}
-          </span>
-        </button>
-      ))}
-    </div>
-  )
   const share = (
     <div className="flex min-w-0 flex-col gap-4">
-      {roomType}
       <div className="flex items-center gap-3">
         <Avatar profile={me} size={mobile ? 44 : 52} />
         <div className="min-w-0">
@@ -103,6 +79,16 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
         {!group && (
           <Button variant="secondary" onClick={() => engine.newCode()} disabled={state.status !== "waiting"}>
             <RefreshCwIcon /> New code
+          </Button>
+        )}
+        {canSwitch && !group && (
+          <Button variant="secondary" onClick={() => engine.makeGroup()}>
+            <UsersIcon /> Make it a group
+          </Button>
+        )}
+        {canSwitch && group && (
+          <Button variant="secondary" onClick={() => engine.unmakeGroup()}>
+            <ArrowLeftIcon /> Back to 1-to-1
           </Button>
         )}
 
