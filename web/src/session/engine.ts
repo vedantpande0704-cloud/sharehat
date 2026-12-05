@@ -463,6 +463,7 @@ export class ShareHatSession {
 
     // ── Group rooms ──
     socket.on("room-group", () => this.set({ group: true, members: [], locked: false }))
+    socket.on("room-ungroup", () => this.set({ group: false, members: [], locked: false }))
     socket.on("group-joined", (info: { roomCode: string; expiresAt?: number; token: string; you: string; members: string[]; hostId: string | null; locked?: boolean; resumed?: boolean }) => {
       if (this.pendingJoin && info.roomCode === this.pendingJoin && this.ownRoom) socket.emit("end-room", this.ownRoom)
       if (this.pendingJoin === info.roomCode) this.ownRoom = ""
@@ -602,6 +603,10 @@ export class ShareHatSession {
   /** Turn our waiting 1-to-1 room into a group room (up to 5 devices). */
   makeGroup() {
     if (this.state.role === "host" && this.state.roomCode && !this.state.group && this.state.status === "waiting") this.socket?.emit("make-group", this.state.roomCode)
+  }
+  /** Back to a 1-to-1 room (only before anyone has joined). */
+  unmakeGroup() {
+    if (this.state.group && this.state.role === "host" && !this.state.members.length) this.socket?.emit("unmake-group", this.state.roomCode)
   }
   lockRoom(locked: boolean) {
     if (this.state.group && this.state.role === "host") this.socket?.emit("lock-room", { code: this.state.roomCode, locked })

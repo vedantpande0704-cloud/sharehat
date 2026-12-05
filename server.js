@@ -346,6 +346,17 @@ io.on('connection', (socket) => {
     socket.emit('room-group', { roomCode: code, max: GROUP_MAX });
   });
 
+  // ...and back again, as long as nobody has joined yet.
+  socket.on('unmake-group', (code) => {
+    const room = typeof code === 'string' && rooms.get(code);
+    if (!room || !room.group || room.hostId !== socket.id || room.members.size > 1) return;
+    room.group = false;
+    room.members = undefined;
+    room.seats = undefined;
+    room.locked = false;
+    socket.emit('room-ungroup', { roomCode: code });
+  });
+
   socket.on('g-signal', (payload) => {
     if (!payload || typeof payload !== 'object') return;
     const { roomCode, to, kind, data } = payload;
