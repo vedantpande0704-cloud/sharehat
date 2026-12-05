@@ -1,0 +1,10 @@
+{
+  "name": "ShareHat — move anything between your devices",
+  "short_name": "ShareHat",
+  "description": "Pair two devices with a code or QR. Text and files go directly between them, encrypted, with nothing stored.",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#E4E6E8",
+  "theme_color": "#E4E6E8",
+  "icons": [{ "src": "/logo/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

@@ -1,0 +1,714 @@
+import { io, type Socket } from "socket.io-client"
+import { describeThisDevice } from "@/lib/device"
+
+/*
+ * ShareHat session engine.
+ *
+ * One object owns the whole session: the signaling socket, the WebRTC peer
+ * connection, the data channel, the message queue and file transfers. It has
+ * no UI; React (web app and extension) subscribes to its state snapshot.
+ *
+ * Every state the UI can show maps to a real protocol state here, so the
+ * interface can never claim a connection the network doesn't have.
+ */
+
+export const MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024 // 2 GB
+const CHUNK_SIZE = 64 * 1024
+const BUFFER_HIGH = 1024 * 1024 // pause sending above 1 MB buffered
+const BUFFER_LOW = 256 * 1024 // resume below 256 KB
+const CONNECT_TIMEOUT_MS = 30_000
+const PROGRESS_EMIT_MS = 120
+
+export type Status =
+  | "offline" // can't reach the server
+  | "starting" // socket connecting / room being created
+  | "waiting" // own room open, no device yet
+  | "joining" // asked to join someone's room
+  | "connecting" // devices paired, opening the WebRTC channel
+  | "connected"
+  | "failed" // 30 s passed without a channel
+  | "ended"
+
+export type JoinErrorReason = "invalid" | "not-found" | "expired" | "ended" | "full" | "own-room" | "rate-limited"
+export type EndReason = "you-ended" | "ended-by-peer" | "host-left" | "expired"
+
+export interface TextItem {
+  kind: "text"
+  id: string
+  dir: "in" | "out"
+  text: string
+  ts: number
+  state: "queued" | "delivered" | "received"
+  copied?: boolean
+}
+export interface FileItem {
+  kind: "file"
+  id: string
+  dir: "in" | "out"
+  name: string
+  size: number
+  mime: string
+  ts: number
+  state: "queued" | "sending" | "receiving" | "done" | "cancelled" | "failed"
+  bytes: number
+  bytesPerSec: number
+  url?: string
+  saved?: boolean
+}
+export interface SystemItem {
+  kind: "system"
+  id: string
+  ts: number
+  tone: "join" | "leave" | "info"
+  text: string
+}
+export type TimelineItem = TextItem | FileItem | SystemItem
+
+export interface SessionState {
+  status: Status
+  role: "host" | "guest" | null
+  roomCode: string
+  expiresAt: number | null
+  route: "direct" | "relay" | null
+  peerName: string | null
+  items: TimelineItem[]
+  joinError: { code: string; reason: JoinErrorReason } | null
+  endReason: EndReason | null
+  /** The peer dropped but the room is still open (host side). */
+  peerLeft: string | null
+  /** Joined from an invite link / QR, so the join screen leads. */
+  joinedFromLink: boolean
+  /** Code we're trying to join right now. */
+  joiningCode: string
+}
+
+export interface EngineOptions {
+  serverUrl: string // "" = same origin
+  initialRoom?: string | null
+  /** Extension: open a fresh room automatically after a session ends. */
+  autoRestart?: boolean
+  onTextReceived?: (text: string, item: TextItem) => void
+  onFileReceived?: (item: FileItem) => void
+  onPeerJoined?: (name: string) => void
+}
+
+type Listener = () => void
+
+interface OutgoingTransfer {
+  id: string
+  file: File
+  offset: number
+  cancelled: boolean
+}
+interface IncomingTransfer {
+  id: string
+  chunks: ArrayBuffer[]
+  received: number
+  size: number
+  name: string
+  mime: string
+  endSeen: boolean
+}
+
+const uid = () => Math.random().toString(36).slice(2, 10)
+
+export class ShareHatSession {
+  private opts: EngineOptions
+  private socket: Socket | null = null
+  private pc: RTCPeerConnection | null = null
+  private dc: RTCDataChannel | null = null
+  private iceConfig: RTCConfiguration | null = null
+  private pendingIce: RTCIceCandidateInit[] = []
+  private listeners = new Set<Listener>()
+  private watchdog: ReturnType<typeof setTimeout> | null = null
+  private pendingJoin: string | null = null
+  private ownRoom = ""
+  private sendQueue: OutgoingTransfer[] = []
+  private sending: OutgoingTransfer | null = null
+  private incoming: IncomingTransfer | null = null
+  private lastProgressEmit = 0
+  private destroyed = false
+
+  state: SessionState = {
+    status: "starting",
+    role: null,
+    roomCode: "",
+    expiresAt: null,
+    route: null,
+    peerName: null,
+    items: [],
+    joinError: null,
+    endReason: null,
+    peerLeft: null,
+    joinedFromLink: false,
+    joiningCode: "",
+  }
+
+  constructor(opts: EngineOptions) {
+    this.opts = opts
+  }
+
+  // ───────────────────────── subscription (useSyncExternalStore) ─────────────
+  subscribe = (fn: Listener) => {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+  getSnapshot = () => this.state
+
+  private set(patch: Partial<SessionState>) {
+    this.state = { ...this.state, ...patch }
+    this.listeners.forEach((l) => l())
+  }
+  private updateItem<T extends TimelineItem>(id: string, patch: Partial<T>) {
+    this.set({ items: this.state.items.map((it) => (it.id === id ? ({ ...it, ...patch } as T) : it)) })
+  }
+  private push(item: TimelineItem) {
+    this.set({ items: [...this.state.items, item] })
+  }
+
+  // ───────────────────────── lifecycle ───────────────────────────────────────
+  start() {
+    const url = this.opts.serverUrl || undefined
+    const socket = io(url as string, { transports: ["websocket", "polling"] })
+    this.socket = socket
+
+    socket.on("connect", () => {
+      if (this.state.status === "offline") this.set({ status: "starting" })
+      // Reconnects after a network blip can't resume a WebRTC session, so only act on the first connect.
+      if (this.state.roomCode) return
+      const room = this.opts.initialRoom?.trim().toUpperCase()
+      if (room) {
+        this.set({ joinedFromLink: true })
+        this.join(room)
+      } else {
+        socket.emit("create-room")
+      }
+    })
+    socket.on("connect_error", () => {
+      if (!this.state.roomCode) this.set({ status: "offline" })
+    })
+
+    socket.on("room-created", (code: string, meta?: { expiresAt?: number }) => {
+      this.teardownPeer()
+      this.ownRoom = code
+      this.set({
+        status: "waiting",
+        role: "host",
+        roomCode: code,
+        expiresAt: meta?.expiresAt ?? Date.now() + 30 * 60_000,
+        route: null,
+        peerName: null,
+        endReason: null,
+        peerLeft: null,
+      })
+    })
+
+    socket.on("session-error", () => this.set({ status: "offline" }))
+
+    // Servers before v3 send "room-full" for every join problem.
+    socket.on("room-full", () => socket.listeners("join-error")[0]?.({ code: this.pendingJoin ?? "", reason: "not-found" }))
+
+    socket.on("join-error", (err: { code: string; reason: JoinErrorReason }) => {
+      this.pendingJoin = null
+      this.set({
+        joinError: err,
+        joiningCode: "",
+        status: this.ownRoom ? "waiting" : "ended",
+        role: this.ownRoom ? "host" : null,
+        roomCode: this.ownRoom,
+      })
+    })
+
+    socket.on("device-connected", async (info: { roomCode: string; expiresAt?: number }) => {
+      const asGuest = this.pendingJoin && info.roomCode === this.pendingJoin
+      if (asGuest) {
+        // Our own empty room is no longer needed once we're in theirs.
+        if (this.ownRoom) socket.emit("end-room", this.ownRoom)
+        this.ownRoom = ""
+        this.pendingJoin = null
+        this.set({ role: "guest", roomCode: info.roomCode, joinError: null, joiningCode: "" })
+      }
+      this.set({ status: "connecting", expiresAt: info.expiresAt ?? this.state.expiresAt, peerLeft: null })
+      this.armWatchdog()
+      if (this.state.role === "host") await this.makeOffer()
+    })
+
+    socket.on("webrtc-offer", async (data: { offer: RTCSessionDescriptionInit }) => {
+      if (this.state.role !== "guest" || !data?.offer) return
+      try {
+        const pc = await this.createPeer()
+        pc.ondatachannel = (e) => this.setupChannel(e.channel)
+        await pc.setRemoteDescription(data.offer)
+        const answer = await pc.createAnswer()
+        await pc.setLocalDescription(answer)
+        socket.emit("webrtc-answer", { roomCode: this.state.roomCode, answer: { type: answer.type, sdp: answer.sdp } })
+        await this.flushIce()
+      } catch {
+        this.fail()
+      }
+    })
+
+    socket.on("webrtc-answer", async (data: { answer: RTCSessionDescriptionInit }) => {
+      if (this.state.role !== "host" || !this.pc || !data?.answer) return
+      try {
+        await this.pc.setRemoteDescription(data.answer)
+        await this.flushIce()
+      } catch {
+        this.fail()
+      }
+    })
+
+    socket.on("webrtc-ice-candidate", async (data: { candidate: RTCIceCandidateInit }) => {
+      if (!data?.candidate) return
+      if (this.pc?.remoteDescription) {
+        try {
+          await this.pc.addIceCandidate(data.candidate)
+        } catch {
+          /* stale candidate */
+        }
+      } else {
+        this.pendingIce.push(data.candidate)
+      }
+    })
+
+    socket.on("webrtc-restart", () => {
+      if (this.state.role === "host") this.retry()
+    })
+
+    socket.on("device-disconnected", () => {
+      const name = this.state.peerName ?? "The other device"
+      this.teardownPeer(true)
+      this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "leave", text: `${name} disconnected` })
+      this.set({ status: "waiting", route: null, peerLeft: name, peerName: null })
+    })
+
+    socket.on("room-ended", (info?: { code?: string; reason?: string }) => {
+      if (info?.code && info.code !== this.state.roomCode) return // an old room of ours closing
+      const reason: EndReason = info?.reason === "expired" ? "expired" : info?.reason === "host-left" ? "host-left" : "ended-by-peer"
+      this.endLocally(reason)
+    })
+  }
+
+  destroy() {
+    this.destroyed = true
+    this.clearWatchdog()
+    this.teardownPeer()
+    this.revokeUrls()
+    this.socket?.removeAllListeners()
+    this.socket?.disconnect()
+    this.socket = null
+    this.listeners.clear()
+  }
+
+  // ───────────────────────── public actions ──────────────────────────────────
+  newCode() {
+    if (this.state.status !== "waiting" && this.state.status !== "ended" && this.state.status !== "failed") return
+    if (this.ownRoom) this.socket?.emit("end-room", this.ownRoom)
+    this.ownRoom = ""
+    this.resetForNewRoom()
+    this.socket?.emit("create-room")
+  }
+
+  join(raw: string) {
+    const code = raw.replace(/[^a-z0-9]/gi, "").toUpperCase()
+    if (code.length < 3) {
+      this.set({ joinError: { code, reason: "invalid" } })
+      return
+    }
+    if (code === this.ownRoom) {
+      this.set({ joinError: { code, reason: "own-room" } })
+      return
+    }
+    this.pendingJoin = code
+    this.set({ status: "joining", joinError: null, joiningCode: code })
+    this.socket?.emit("join-room", code)
+  }
+
+  clearJoinError() {
+    if (this.state.joinError) this.set({ joinError: null })
+  }
+
+  /** Try the WebRTC handshake again after a failure. */
+  retry() {
+    if (!this.state.roomCode) return
+    this.set({ status: "connecting" })
+    this.armWatchdog()
+    if (this.state.role === "host") void this.makeOffer()
+    else this.socket?.emit("webrtc-restart", this.state.roomCode)
+  }
+
+  endSession() {
+    if (this.state.roomCode) this.socket?.emit("end-room", this.state.roomCode)
+    this.ownRoom = ""
+    this.endLocally("you-ended")
+  }
+
+  startNewSession() {
+    this.revokeUrls()
+    this.resetForNewRoom()
+    this.set({ items: [], joinedFromLink: false })
+    this.socket?.emit("create-room")
+  }
+
+  sendText(raw: string) {
+    const text = raw.trim()
+    if (!text) return
+    const open = this.dc?.readyState === "open"
+    const item: TextItem = { kind: "text", id: uid(), dir: "out", text, ts: Date.now(), state: open ? "delivered" : "queued" }
+    this.push(item)
+    if (open) this.dc!.send(JSON.stringify({ type: "text", id: item.id, text }))
+  }
+
+  /** Returns an error message for the UI, or null when accepted. */
+  sendFile(file: File): string | null {
+    if (file.size > MAX_FILE_SIZE) return `${file.name} is ${formatBytes(file.size)}. The limit is 2 GB per file.`
+    if (this.state.status !== "connected") return "Files send once a device is connected. Text you type is queued."
+    const t: OutgoingTransfer = { id: uid(), file, offset: 0, cancelled: false }
+    this.push({
+      kind: "file",
+      id: t.id,
+      dir: "out",
+      name: file.name,
+      size: file.size,
+      mime: file.type,
+      ts: Date.now(),
+      state: "queued",
+      bytes: 0,
+      bytesPerSec: 0,
+    })
+    this.sendQueue.push(t)
+    this.pumpQueue()
+    return null
+  }
+
+  cancelTransfer(id: string) {
+    const q = this.sendQueue.findIndex((t) => t.id === id)
+    if (q >= 0) {
+      this.sendQueue.splice(q, 1)
+      this.updateItem<FileItem>(id, { state: "cancelled" })
+      return
+    }
+    if (this.sending?.id === id) {
+      this.sending.cancelled = true
+      try {
+        this.dc?.send(JSON.stringify({ type: "file-cancel", transferId: id }))
+      } catch {
+        /* channel closing */
+      }
+      this.updateItem<FileItem>(id, { state: "cancelled" })
+      this.sending = null
+      this.pumpQueue()
+    }
+  }
+
+  markSaved(id: string) {
+    this.updateItem<FileItem>(id, { saved: true })
+  }
+  markCopied(id: string) {
+    this.updateItem<TextItem>(id, { copied: true })
+  }
+
+  inviteUrl(origin?: string) {
+    const base = (this.opts.serverUrl || origin || window.location.origin).replace(/\/+$/, "")
+    // "/?room=" works on every server version (v3 redirects it to /app).
+    return this.state.roomCode ? `${base}/?room=${this.state.roomCode}` : ""
+  }
+
+  unsavedFiles() {
+    return this.state.items.filter((i): i is FileItem => i.kind === "file" && i.dir === "in" && i.state === "done" && !i.saved)
+  }
+
+  // ───────────────────────── WebRTC ──────────────────────────────────────────
+  private async fetchIce(): Promise<RTCConfiguration> {
+    if (this.iceConfig) return this.iceConfig
+    try {
+      const res = await fetch(`${this.opts.serverUrl}/api/ice-config`)
+      this.iceConfig = await res.json()
+    } catch {
+      this.iceConfig = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] }
+    }
+    return this.iceConfig!
+  }
+
+  private async createPeer() {
+    this.teardownPeer(true)
+    const pc = new RTCPeerConnection(await this.fetchIce())
+    this.pc = pc
+    pc.onicecandidate = (e) => {
+      if (e.candidate && this.state.roomCode) {
+        this.socket?.emit("webrtc-ice-candidate", { roomCode: this.state.roomCode, candidate: e.candidate.toJSON() })
+      }
+    }
+    pc.onconnectionstatechange = () => {
+      if (pc !== this.pc) return
+      if (pc.connectionState === "failed") this.fail()
+    }
+    return pc
+  }
+
+  private async makeOffer() {
+    try {
+      const pc = await this.createPeer()
+      this.setupChannel(pc.createDataChannel("sharehat", { ordered: true }))
+      const offer = await pc.createOffer()
+      await pc.setLocalDescription(offer)
+      this.socket?.emit("webrtc-offer", { roomCode: this.state.roomCode, offer: { type: offer.type, sdp: offer.sdp } })
+    } catch {
+      this.fail()
+    }
+  }
+
+  private async flushIce() {
+    const list = this.pendingIce
+    this.pendingIce = []
+    for (const c of list) {
+      try {
+        await this.pc?.addIceCandidate(c)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  private setupChannel(dc: RTCDataChannel) {
+    this.dc = dc
+    dc.binaryType = "arraybuffer"
+    dc.bufferedAmountLowThreshold = BUFFER_LOW
+
+    dc.onopen = () => {
+      if (dc !== this.dc) return
+      this.clearWatchdog()
+      this.set({ status: "connected" })
+      dc.send(JSON.stringify({ type: "hello", device: describeThisDevice() }))
+      // Flush messages typed before the channel opened.
+      const queued = this.state.items.filter((i): i is TextItem => i.kind === "text" && i.state === "queued")
+      for (const q of queued) dc.send(JSON.stringify({ type: "text", id: q.id, text: q.text }))
+      if (queued.length) {
+        const ids = new Set(queued.map((q) => q.id))
+        this.set({ items: this.state.items.map((i) => (ids.has(i.id) ? { ...i, state: "delivered" } : i)) as TimelineItem[] })
+      }
+      void this.detectRoute()
+    }
+    dc.onclose = () => {
+      if (dc !== this.dc) return
+      this.failActiveTransfers()
+    }
+    dc.onmessage = (e) => this.onMessage(e.data)
+  }
+
+  private async detectRoute() {
+    const pc = this.pc
+    if (!pc) return
+    try {
+      const stats = await pc.getStats()
+      let pairId: string | undefined
+      stats.forEach((r) => {
+        if (r.type === "transport" && r.selectedCandidatePairId) pairId = r.selectedCandidatePairId
+      })
+      let local: string | undefined
+      stats.forEach((r) => {
+        if (r.type === "candidate-pair" && (r.id === pairId || (!pairId && r.nominated && r.state === "succeeded"))) local = r.localCandidateId
+      })
+      let relay = false
+      stats.forEach((r) => {
+        if (r.type === "local-candidate" && r.id === local && r.candidateType === "relay") relay = true
+      })
+      this.set({ route: relay ? "relay" : "direct" })
+    } catch {
+      this.set({ route: "direct" })
+    }
+  }
+
+  private onMessage(payload: unknown) {
+    if (typeof payload === "string") {
+      let msg: any
+      try {
+        msg = JSON.parse(payload)
+      } catch {
+        return
+      }
+      if (msg.type === "hello" && typeof msg.device === "string") {
+        const name = msg.device.slice(0, 60)
+        this.set({ peerName: name })
+        this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "join", text: `${name} joined` })
+        this.opts.onPeerJoined?.(name)
+      } else if (msg.type === "text" && typeof msg.text === "string") {
+        const item: TextItem = { kind: "text", id: uid(), dir: "in", text: msg.text, ts: Date.now(), state: "received" }
+        this.push(item)
+        this.opts.onTextReceived?.(msg.text, item)
+      } else if (msg.type === "file-start") {
+        this.incoming = { id: String(msg.transferId), chunks: [], received: 0, size: Number(msg.size) || 0, name: String(msg.name || "file"), mime: String(msg.mimeType || ""), endSeen: false }
+        this.push({
+          kind: "file",
+          id: this.incoming.id,
+          dir: "in",
+          name: this.incoming.name,
+          size: this.incoming.size,
+          mime: this.incoming.mime,
+          ts: Date.now(),
+          state: "receiving",
+          bytes: 0,
+          bytesPerSec: 0,
+        })
+      } else if (msg.type === "file-end" && this.incoming?.id === String(msg.transferId)) {
+        this.incoming.endSeen = true
+        if (this.incoming.received >= this.incoming.size) this.completeIncoming()
+      } else if (msg.type === "file-cancel" && this.incoming?.id === String(msg.transferId)) {
+        this.updateItem<FileItem>(this.incoming.id, { state: "cancelled" })
+        this.incoming = null
+      }
+      return
+    }
+    if (payload instanceof ArrayBuffer && this.incoming) {
+      const t = this.incoming
+      t.chunks.push(payload)
+      t.received += payload.byteLength
+      this.emitProgress(t.id, t.received, t.size)
+      if (t.endSeen && t.received >= t.size) this.completeIncoming()
+    }
+  }
+
+  private completeIncoming() {
+    const t = this.incoming
+    if (!t) return
+    this.incoming = null
+    const url = URL.createObjectURL(new Blob(t.chunks, { type: t.mime || "application/octet-stream" }))
+    this.updateItem<FileItem>(t.id, { state: "done", bytes: t.size, url })
+    const item = this.state.items.find((i) => i.id === t.id) as FileItem
+    this.opts.onFileReceived?.(item)
+  }
+
+  // ───────────────────────── outgoing files ──────────────────────────────────
+  private pumpQueue() {
+    if (this.sending || !this.sendQueue.length || this.dc?.readyState !== "open") return
+    const t = this.sendQueue.shift()!
+    this.sending = t
+    this.updateItem<FileItem>(t.id, { state: "sending", ts: Date.now() })
+    this.dc.send(JSON.stringify({ type: "file-start", transferId: t.id, name: t.file.name, size: t.file.size, mimeType: t.file.type }))
+    void this.sendChunks(t)
+  }
+
+  private async sendChunks(t: OutgoingTransfer) {
+    const dc = this.dc
+    const started = Date.now()
+    while (!t.cancelled && t.offset < t.file.size) {
+      if (!dc || dc.readyState !== "open") return
+      if (dc.bufferedAmount > BUFFER_HIGH) {
+        await new Promise<void>((resolve) => dc.addEventListener("bufferedamountlow", () => resolve(), { once: true }))
+        continue
+      }
+      const slice = await t.file.slice(t.offset, t.offset + CHUNK_SIZE).arrayBuffer()
+      if (t.cancelled || dc.readyState !== "open") return
+      dc.send(slice)
+      t.offset += slice.byteLength
+      this.emitProgress(t.id, t.offset, t.file.size, started)
+    }
+    if (t.cancelled) return
+    dc?.send(JSON.stringify({ type: "file-end", transferId: t.id }))
+    this.updateItem<FileItem>(t.id, { state: "done", bytes: t.file.size, url: URL.createObjectURL(t.file) })
+    this.sending = null
+    this.pumpQueue()
+  }
+
+  private emitProgress(id: string, bytes: number, size: number, started?: number) {
+    const now = Date.now()
+    if (bytes < size && now - this.lastProgressEmit < PROGRESS_EMIT_MS) return
+    this.lastProgressEmit = now
+    const item = this.state.items.find((i) => i.id === id) as FileItem | undefined
+    const since = started ?? item?.ts ?? now
+    const secs = Math.max((now - since) / 1000, 0.2)
+    this.updateItem<FileItem>(id, { bytes, bytesPerSec: bytes / secs })
+  }
+
+  private failActiveTransfers() {
+    const active = new Set<string>()
+    if (this.sending) active.add(this.sending.id)
+    if (this.incoming) active.add(this.incoming.id)
+    this.sendQueue.forEach((t) => active.add(t.id))
+    this.sending = null
+    this.incoming = null
+    this.sendQueue = []
+    if (active.size) {
+      this.set({ items: this.state.items.map((i) => (active.has(i.id) ? { ...i, state: "failed" } : i)) as TimelineItem[] })
+    }
+  }
+
+  // ───────────────────────── helpers ─────────────────────────────────────────
+  private armWatchdog() {
+    this.clearWatchdog()
+    this.watchdog = setTimeout(() => {
+      if (this.state.status === "connecting") this.fail()
+    }, CONNECT_TIMEOUT_MS)
+  }
+  private clearWatchdog() {
+    if (this.watchdog) clearTimeout(this.watchdog)
+    this.watchdog = null
+  }
+  private fail() {
+    if (this.destroyed || this.state.status === "connected") return
+    this.clearWatchdog()
+    this.set({ status: "failed" })
+  }
+
+  private teardownPeer(keepItems = false) {
+    this.clearWatchdog()
+    this.failActiveTransfers()
+    if (this.dc) {
+      this.dc.onopen = this.dc.onclose = this.dc.onmessage = null
+      try {
+        this.dc.close()
+      } catch {
+        /* ignore */
+      }
+    }
+    if (this.pc) {
+      this.pc.onicecandidate = this.pc.onconnectionstatechange = this.pc.ondatachannel = null
+      try {
+        this.pc.close()
+      } catch {
+        /* ignore */
+      }
+    }
+    this.dc = null
+    this.pc = null
+    this.pendingIce = []
+    if (!keepItems) this.set({ route: null })
+  }
+
+  private resetForNewRoom() {
+    this.teardownPeer()
+    this.pendingJoin = null
+    this.set({ status: "starting", role: null, roomCode: "", expiresAt: null, route: null, peerName: null, joinError: null, endReason: null, peerLeft: null, joiningCode: "" })
+  }
+
+  private endLocally(reason: EndReason) {
+    this.teardownPeer(true)
+    this.pendingJoin = null
+    this.ownRoom = ""
+    if (this.opts.autoRestart) {
+      this.revokeUrls()
+      this.resetForNewRoom()
+      this.set({ items: [], endReason: reason })
+      this.socket?.emit("create-room")
+      return
+    }
+    if (reason === "you-ended") {
+      // The confirm dialog promised the chat is cleared.
+      this.revokeUrls()
+      this.set({ items: [] })
+    }
+    this.set({ status: "ended", endReason: reason, route: null, peerLeft: null })
+  }
+
+  private revokeUrls() {
+    for (const i of this.state.items) if (i.kind === "file" && i.url) URL.revokeObjectURL(i.url)
+  }
+}
+
+export function formatBytes(bytes: number, decimals = 1) {
+  if (!bytes) return "0 B"
+  const k = 1024
+  const sizes = ["B", "KB", "MB", "GB", "TB"]
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1)
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(decimals))} ${sizes[i]}`
+}

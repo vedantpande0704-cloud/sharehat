@@ -1,0 +1,370 @@
+const express = require('express');
+const http    = require('http');
+const crypto  = require('crypto');
+const { Server } = require('socket.io');
+
+const app    = express();
+const server = http.createServer(app);
+
+// Enable trusted proxy support (e.g. Railway, Nginx, Cloudflare)
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
+// ── CORS ────────────────────────────────────────────────────────────────────
+// Production: set ALLOWED_ORIGINS=https://yourdomain.com (comma-separated)
+// Development: leave unset → defaults to '*'
+const allowedOrigins = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim())
+  : '*';
+
+// ── SECURITY HEADERS & CORS MIDDLEWARE ──────────────────────────────────────
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), clipboard-read=(self), clipboard-write=(self)');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com https://*.googletagmanager.com; media-src 'self' blob:; connect-src 'self' ws: wss: https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self';"
+  );
+
+  if (process.env.NODE_ENV === 'production' || req.secure) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+
+  // Handle CORS for HTTP API endpoints
+  if (allowedOrigins === '*') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  } else if (req.headers.origin && allowedOrigins.includes(req.headers.origin)) {
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+
+  next();
+});
+
+// ── SOCKET.IO (signaling only — no file payloads) ───────────────────────────
+const io = new Server(server, {
+  maxHttpBufferSize: 64 * 1024,   // 64 KB — signaling messages are tiny
+  cors: { origin: allowedOrigins, methods: ['GET', 'POST'] },
+  transports: ['websocket', 'polling']
+});
+
+// ── STATIC FILES ─────────────────────────────────────────────────────────────
+const path = require('path');
+const WEB_DIST = path.join(__dirname, 'dist', 'web');
+if (!require('fs').existsSync(path.join(WEB_DIST, 'index.html'))) {
+  console.warn('[ShareHat] dist/web is missing. Run `npm run build` before `npm start`.');
+}
+
+// Old invite links (/?room=CODE) and QR codes keep working: send them to the app.
+app.get('/', (req, res, next) => {
+  if (typeof req.query.room === 'string' && req.query.room) {
+    return res.redirect(302, `/app?room=${encodeURIComponent(req.query.room)}`);
+  }
+  next();
+});
+// Old page URLs → new routes
+app.get(['/privacy.html', '/terms.html', '/extension.html'], (req, res) => {
+  res.redirect(301, req.path.replace('.html', ''));
+});
+
+app.use(express.static(WEB_DIST, { etag: true, lastModified: true, index: 'index.html' }));
+app.use(express.static('public', { etag: true, lastModified: true }));
+
+// ── RATE LIMITING ENGINE (Sliding window per IP / key) ──────────────────────
+class RateLimiter {
+  constructor(windowMs, maxHits) {
+    this.windowMs = windowMs;
+    this.maxHits  = maxHits;
+    this.hits     = new Map();
+  }
+
+  isAllowed(key) {
+    if (!key) return true;
+    const now = Date.now();
+    const timestamps = this.hits.get(key) || [];
+    const recent = timestamps.filter(t => now - t < this.windowMs);
+    if (recent.length >= this.maxHits) {
+      return false;
+    }
+    recent.push(now);
+    this.hits.set(key, recent);
+    return true;
+  }
+
+  cleanup() {
+    const now = Date.now();
+    for (const [key, timestamps] of this.hits.entries()) {
+      const recent = timestamps.filter(t => now - t < this.windowMs);
+      if (recent.length === 0) {
+        this.hits.delete(key);
+      } else {
+        this.hits.set(key, recent);
+      }
+    }
+  }
+}
+
+const createRoomLimiter = new RateLimiter(60 * 1000, 20); // max 20 rooms per minute per IP
+const joinRoomLimiter   = new RateLimiter(10 * 1000, 15); // max 15 joins per 10s per IP
+const iceConfigLimiter  = new RateLimiter(60 * 1000, 30); // max 30 config requests per min per IP
+const signalingLimiter  = new RateLimiter(10 * 1000, 50); // max 50 signaling messages per 10s per socket
+
+// ── ICE CONFIGURATION ENDPOINT ──────────────────────────────────────────────
+// Serves STUN (always) and TURN (only if env vars are set).
+// Credentials are never exposed in frontend source code.
+// Uses short-lived HMAC credentials (1h TTL) for coturn / TURN providers.
+app.get('/api/ice-config', (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!iceConfigLimiter.isAllowed(clientIp)) {
+    return res.status(429).json({ error: 'Too many requests' });
+  }
+
+  const iceServers = [
+    // STUN is always included — preferred path for direct P2P.
+    { urls: 'stun:stun.l.google.com:19302'  },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ];
+
+  if (process.env.TURN_URL) {
+    if (process.env.TURN_SECRET) {
+      // Short-lived HMAC credentials (1-hour window)
+      const ttl       = 3600;
+      const timestamp = Math.floor(Date.now() / 1000) + ttl;
+      const username  = `${timestamp}:sharehat`;
+      const credential = crypto
+        .createHmac('sha1', process.env.TURN_SECRET)
+        .update(username)
+        .digest('base64');
+      iceServers.push({ urls: process.env.TURN_URL, username, credential });
+    } else if (process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+      // Static credentials (if configured)
+      iceServers.push({
+        urls:       process.env.TURN_URL,
+        username:   process.env.TURN_USERNAME,
+        credential: process.env.TURN_CREDENTIAL
+      });
+    }
+  }
+
+  res.json({ iceServers });
+});
+
+// ── ROOM METADATA ────────────────────────────────────────────────────────────
+// rooms: Map<roomCode, { hostId, peerId, createdAt, expiresAt }>
+const rooms         = new Map();
+const ROOM_TTL_MS   = 30 * 60 * 1000; // 30 minutes
+
+// Codes of rooms that closed in the last 2 hours, with why. Holds no content,
+// only lets a late joiner see "this link expired" instead of "not found".
+const closedRooms     = new Map(); // code -> { reason: 'expired'|'ended', at }
+const CLOSED_MEMORY_MS = 2 * 60 * 60 * 1000;
+function closeRoom(code, reason) {
+  rooms.delete(code);
+  closedRooms.set(code, { reason, at: Date.now() });
+}
+
+// ── ROOM CODE PROTOCOL ───────────────────────────────────────────────────────
+const ROOM_CODE_MAX   = 10;
+const ROOM_CODE_REGEX = /^[A-Z0-9]{3,10}$/;
+
+function generateRoomCode() {
+  // 6 uppercase hex characters — unpredictable, URL-safe, easy to type
+  return crypto.randomBytes(3).toString('hex').toUpperCase(); // e.g. "A3F7B2"
+}
+
+function cleanExpiredRooms() {
+  const now = Date.now();
+  for (const [code, room] of rooms.entries()) {
+    if (now > room.expiresAt) {
+      io.to(code).emit('room-ended', { code, reason: 'expired' });
+      closeRoom(code, 'expired');
+    }
+  }
+  for (const [code, info] of closedRooms.entries()) {
+    if (now - info.at > CLOSED_MEMORY_MS) closedRooms.delete(code);
+  }
+  createRoomLimiter.cleanup();
+  joinRoomLimiter.cleanup();
+  iceConfigLimiter.cleanup();
+  signalingLimiter.cleanup();
+}
+setInterval(cleanExpiredRooms, 30 * 1000); // every 30 s, so rooms close on time
+
+// ── SOCKET.IO EVENT HANDLERS ─────────────────────────────────────────────────
+io.on('connection', (socket) => {
+  const forwarded = socket.handshake.headers['x-forwarded-for'];
+  const clientIp  = forwarded
+    ? forwarded.split(',')[0].trim()
+    : (socket.handshake.address || socket.conn.remoteAddress || 'unknown');
+
+  // ── Create Room ────────────────────────────────────────────────────────────
+  socket.on('create-room', () => {
+    if (!createRoomLimiter.isAllowed(clientIp)) {
+      socket.emit('session-error', { reason: 'rate-limited' });
+      return;
+    }
+
+    let code;
+    let tries = 0;
+    do { code = generateRoomCode(); tries++; } while (rooms.has(code) && tries < 20);
+
+    const now = Date.now();
+    rooms.set(code, {
+      hostId:    socket.id,
+      peerId:    null,
+      createdAt: now,
+      expiresAt: now + ROOM_TTL_MS
+    });
+
+    socket.join(code);
+    socket.emit('room-created', code, { expiresAt: now + ROOM_TTL_MS });
+  });
+
+  // ── Join Room ──────────────────────────────────────────────────────────────
+  socket.on('join-room', (rawCode) => {
+    const fail = (reason, code = '') => socket.emit('join-error', { code, reason });
+    if (!rawCode || typeof rawCode !== 'string') return fail('invalid');
+
+    const code = rawCode.trim().toUpperCase().substring(0, ROOM_CODE_MAX);
+    if (!ROOM_CODE_REGEX.test(code)) return fail('invalid', code);
+
+    // IP-based Rate limit on join attempts
+    if (!joinRoomLimiter.isAllowed(clientIp)) return fail('rate-limited', code);
+
+    const room = rooms.get(code);
+    if (!room) {
+      const closed = closedRooms.get(code);
+      return fail(closed ? closed.reason : 'not-found', code);
+    }
+    if (room.peerId)               return fail('full', code);     // 2-device cap
+    if (socket.id === room.hostId) return fail('own-room', code); // Can't join your own room
+
+    room.peerId = socket.id;
+    socket.join(code);
+
+    const peerCount = 2;
+    const info = { roomCode: code, peerCount, expiresAt: room.expiresAt };
+    socket.emit('device-connected',        info);
+    socket.to(code).emit('device-connected', info);
+  });
+
+  // ── WebRTC Signaling (Strict Authorization & Structure Validation) ─────────
+  socket.on('webrtc-offer', (payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const { roomCode, offer } = payload;
+    if (!roomCode || typeof roomCode !== 'string' || !offer || typeof offer !== 'object') return;
+    if (!signalingLimiter.isAllowed(socket.id)) return;
+
+    const room = rooms.get(roomCode);
+    if (!room) return;
+    // Strict Authorization: Sender must be host or peer of the target room
+    if (socket.id !== room.hostId && socket.id !== room.peerId) return;
+
+    // Structure validation
+    if (offer.type !== 'offer' || typeof offer.sdp !== 'string' || offer.sdp.length > 65536) return;
+
+    socket.to(roomCode).emit('webrtc-offer', { offer: { type: offer.type, sdp: offer.sdp } });
+  });
+
+  socket.on('webrtc-answer', (payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const { roomCode, answer } = payload;
+    if (!roomCode || typeof roomCode !== 'string' || !answer || typeof answer !== 'object') return;
+    if (!signalingLimiter.isAllowed(socket.id)) return;
+
+    const room = rooms.get(roomCode);
+    if (!room) return;
+    // Strict Authorization: Sender must be host or peer of the target room
+    if (socket.id !== room.hostId && socket.id !== room.peerId) return;
+
+    // Structure validation
+    if (answer.type !== 'answer' || typeof answer.sdp !== 'string' || answer.sdp.length > 65536) return;
+
+    socket.to(roomCode).emit('webrtc-answer', { answer: { type: answer.type, sdp: answer.sdp } });
+  });
+
+  socket.on('webrtc-ice-candidate', (payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const { roomCode, candidate } = payload;
+    if (!roomCode || typeof roomCode !== 'string' || !candidate || typeof candidate !== 'object') return;
+    if (!signalingLimiter.isAllowed(socket.id)) return;
+
+    const room = rooms.get(roomCode);
+    if (!room) return;
+    // Strict Authorization: Sender must be host or peer of the target room
+    if (socket.id !== room.hostId && socket.id !== room.peerId) return;
+
+    // Candidate structure validation
+    if (candidate.candidate && (typeof candidate.candidate !== 'string' || candidate.candidate.length > 2048)) return;
+
+    socket.to(roomCode).emit('webrtc-ice-candidate', { candidate });
+  });
+
+  socket.on('webrtc-restart', (roomCode) => {
+    if (!roomCode || typeof roomCode !== 'string') return;
+    if (!signalingLimiter.isAllowed(socket.id)) return;
+    const room = rooms.get(roomCode);
+    if (!room || (socket.id !== room.hostId && socket.id !== room.peerId)) return;
+    socket.to(roomCode).emit('webrtc-restart');
+  });
+
+  // ── End Room ───────────────────────────────────────────────────────────────
+  socket.on('end-room', (roomCode) => {
+    if (!roomCode || typeof roomCode !== 'string') return;
+    const room = rooms.get(roomCode);
+    if (!room) return;
+    // Either device in the room can end it for both
+    if (room.hostId !== socket.id && room.peerId !== socket.id) return;
+
+    socket.to(roomCode).emit('room-ended', { code: roomCode, reason: 'ended-by-peer' });
+    closeRoom(roomCode, 'ended');
+
+    const sockets = io.sockets.adapter.rooms.get(roomCode);
+    if (sockets) {
+      sockets.forEach(sid => {
+        const s = io.sockets.sockets.get(sid);
+        if (s) s.leave(roomCode);
+      });
+    }
+  });
+
+  // ── Disconnect ─────────────────────────────────────────────────────────────
+  socket.on('disconnecting', () => {
+    socket.rooms.forEach((roomCode) => {
+      if (roomCode === socket.id) return;
+
+      const room = rooms.get(roomCode);
+      if (!room) return;
+
+      if (room.hostId === socket.id) {
+        // Host disconnected — close the entire room
+        socket.to(roomCode).emit('room-ended', { code: roomCode, reason: 'host-left' });
+        closeRoom(roomCode, 'ended');
+      } else if (room.peerId === socket.id) {
+        // Peer disconnected — free the slot, notify host
+        room.peerId = null;
+        socket.to(roomCode).emit('device-disconnected', { remainingPeers: 1 });
+      }
+    });
+  });
+});
+
+// ── SPA FALLBACK ──────────────────────────────────────────────────────────────
+// Client-side routes (/app, /privacy, …) all load the React app.
+app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res, next) => {
+  if (req.method !== 'GET' || path.extname(req.path)) return next();
+  res.sendFile(path.join(WEB_DIST, 'index.html'), (err) => err && next());
+});
+
+// ── START ─────────────────────────────────────────────────────────────────────
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => {
+  console.log(`[ShareHat] Server running on port ${PORT}`);
+});
