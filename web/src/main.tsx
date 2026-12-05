@@ -5,6 +5,7 @@ import { IS_STATIC } from "@/lib/config"
 import { Toaster } from "@/components/ui/sonner"
 import AppPage from "@/pages/AppPage"
 import { MotionConfig } from "motion/react"
+import { registerServiceWorker } from "@/lib/shareInbox"
 import { ErrorBoundary } from "@/components/sharehat/ErrorBoundary"
 import "./index.css"
 
@@ -44,5 +45,6 @@ createRoot(document.getElementById("root")!).render(
 )
 }
 
+if (!IS_STATIC) registerServiceWorker()
 if (onAbout) loadAbout().then((m) => ((About = m.default), boot()), boot)
 else boot()

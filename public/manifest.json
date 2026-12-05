@@ -1,10 +1,29 @@
 {
-  "name": "ShareHat — move anything between your devices",
+  "id": "/",
+  "name": "ShareHat: send anything to any device",
   "short_name": "ShareHat",
-  "description": "Pair two devices with a code or QR. Text and files go directly between them, encrypted, with nothing stored.",
-  "start_url": "/app",
+  "description": "Send files, photos, links and text between any two devices. No app store, no login. Encrypted, nothing stored.",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#E4E6E8",
   "theme_color": "#E4E6E8",
-  "icons": [{ "src": "/logo/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "categories": ["utilities", "productivity"],
+  "icons": [
+    { "src": "/logo/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/logo/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/logo/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/logo/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "share_target": {
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [{ "name": "files", "accept": ["*/*"] }]
+    }
+  }
 }

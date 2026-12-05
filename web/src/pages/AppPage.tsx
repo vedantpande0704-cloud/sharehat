@@ -8,8 +8,9 @@ import {
   MessageSquareIcon,
   PanelLeftIcon,
   BellRingIcon,
-  EyeIcon,
+  Settings2Icon,
   UsersIcon,
+  DownloadIcon,
   PuzzleIcon,
   RefreshCwIcon,
   ShieldIcon,
@@ -18,6 +19,10 @@ import {
 import { animate, motion } from "motion/react"
 import { Avatar } from "@/components/sharehat/Avatar"
 import { myProfile } from "@/lib/identity"
+import { askNotifications, useAttention } from "@/lib/attention"
+import { takeSharedItems } from "@/lib/shareInbox"
+import { saveAllAsZip } from "@/lib/zip"
+import { toast } from "sonner"
 import { Shape } from "@/components/sharehat/Shapes"
 import { Switch } from "@/components/ui/switch"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -52,6 +57,21 @@ export default function AppPage() {
   const [howOpen, setHowOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
+
+  useAttention(state)
+
+  // Files and text sent here from the phone's Share menu wait in the message box.
+  useEffect(() => {
+    if (params.get("shared") !== "1") return
+    setParams({}, { replace: true })
+    void takeSharedItems().then((got) => {
+      if (!got) return
+      if (got.files.length) engine.addDrafts(got.files)
+      if (got.text) engine.setPrefill(got.text)
+      const n = got.files.length
+      toast(n ? `${n} file${n > 1 ? "s" : ""} ready to send` : "Ready to send", { description: "Connect a device, then tap Send." })
+    })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Drop ?room= once used, so a refresh doesn't retry an old link.
   useEffect(() => {
@@ -238,6 +258,7 @@ function Content(props: {
   const activeMember = group ? state.members.find((m) => m.activity && m.profile) : undefined
   const ACT = { typing: "is typing…", choosing: "is choosing a file…", dragging: "is dropping files…" } as const
   const [membersOpen, setMembersOpen] = useState(false)
+  const savable = state.items.filter((i): i is FileItem => i.kind === "file" && i.state === "done" && !!i.url)
   const live = group
     ? incoming
       ? `${incoming.fromProfile?.name.split(" ")[1] ?? "Someone"} is sending ${incoming.name}`
@@ -293,6 +314,11 @@ function Content(props: {
           </div>
         </div>
         <div className="flex items-center gap-2">
+        {filter === "files" && savable.length >= 2 && (
+          <Button variant="secondary" className="pointer-coarse:h-11" onClick={() => void saveAllAsZip(savable, `ShareHat-files-${savable.length}.zip`).then(() => savable.forEach((f) => f.dir === "in" && engine.markSaved(f.id)))}>
+            <DownloadIcon /> Save all · {savable.length}
+          </Button>
+        )}
         {group && (
           <Button variant="secondary" size="icon" className="pointer-coarse:size-11" onClick={() => setMembersOpen(true)} aria-label="Group members" title="Members">
             <UsersIcon />
@@ -303,8 +329,8 @@ function Content(props: {
             <BellRingIcon />
           </Button>
         )}
-        <Button variant="secondary" size="icon" className="pointer-coarse:size-11" onClick={() => setPrivacyOpen(true)} aria-label="Activity and read receipts">
-          <EyeIcon />
+        <Button variant="secondary" size="icon" className="pointer-coarse:size-11" onClick={() => setPrivacyOpen(true)} aria-label="Chat settings">
+          <Settings2Icon />
         </Button>
         <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)} className="max-lg:hidden">
           <TabsList aria-label="Show">
@@ -461,8 +487,8 @@ function PrivacyDialog({ open, onOpenChange, state, engine }: { open: boolean; o
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Activity and read receipts</DialogTitle>
-          <DialogDescription>Only the activity is shared, never what you type.</DialogDescription>
+          <DialogTitle>Chat settings</DialogTitle>
+          <DialogDescription>Only activity is shared, never what you type. Alerts stay on this device.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <label className={row}>
@@ -478,6 +504,29 @@ function PrivacyDialog({ open, onOpenChange, state, engine }: { open: boolean; o
               <span className="block text-sm text-muted-foreground">Turn off and you won’t send or see “seen” ticks.</span>
             </span>
             <Switch checked={state.prefs.receipts} onCheckedChange={(v) => engine.setPrefs({ receipts: v })} aria-label="Read receipts" />
+          </label>
+          <label className={row}>
+            <span>
+              <span className="block font-medium">Notifications</span>
+              <span className="block text-sm text-muted-foreground">Alert me when something arrives while ShareHat is in the background. Secrets and codes are never shown.</span>
+            </span>
+            <Switch
+              checked={state.prefs.notify}
+              onCheckedChange={async (v) => {
+                if (!v) return engine.setPrefs({ notify: false })
+                const ok = await askNotifications()
+                engine.setPrefs({ notify: ok })
+                if (!ok) toast("Notifications are blocked", { description: "Allow them for this site in your browser settings." })
+              }}
+              aria-label="Notifications"
+            />
+          </label>
+          <label className={row}>
+            <span>
+              <span className="block font-medium">Sounds</span>
+              <span className="block text-sm text-muted-foreground">A soft ping for new messages and files in the background.</span>
+            </span>
+            <Switch checked={state.prefs.sound} onCheckedChange={(v) => engine.setPrefs({ sound: v })} aria-label="Sounds" />
           </label>
         </div>
       </DialogContent>

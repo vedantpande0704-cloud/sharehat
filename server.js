@@ -25,7 +25,7 @@ app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(self), clipboard-read=(self), clipboard-write=(self)');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com https://*.googletagmanager.com; media-src 'self' blob:; connect-src 'self' ws: wss: https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self';"
+    "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com https://*.googletagmanager.com; media-src 'self' blob:; connect-src 'self' blob: ws: wss: https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self';"
   );
 
   if (process.env.NODE_ENV === 'production' || req.secure) {
@@ -75,6 +75,10 @@ app.get(['/privacy.html', '/terms.html', '/extension.html'], (req, res) => {
 });
 
 app.use(express.static(WEB_DIST, { etag: true, lastModified: true, index: 'index.html' }));
+app.get('/sw.js', (req, res) => {
+  res.set({ 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' });
+  res.sendFile(path.join(__dirname, 'public', 'sw.js'));
+});
 app.use(express.static('public', { etag: true, lastModified: true }));
 
 // ── RATE LIMITING ENGINE (Sliding window per IP / key) ──────────────────────

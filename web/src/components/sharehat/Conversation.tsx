@@ -6,7 +6,8 @@ import { Avatar } from "./Avatar"
 import { Shape } from "./Shapes"
 import { REACTIONS, type Activity, type Member, type SecretItem } from "@/session/engine"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
-import { EyeIcon, KeyRoundIcon, ShieldCheckIcon, SmilePlusIcon } from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, KeyRoundIcon, ShieldCheckIcon, SmilePlusIcon } from "lucide-react"
+import { saveAllAsZip } from "@/lib/zip"
 import type { Profile } from "@/lib/identity"
 import { fileKind } from "@/lib/fileTypes"
 import { Button } from "@/components/ui/button"
@@ -102,6 +103,24 @@ export function Conversation({ items: rawItems, engine, filter = "all", empty, d
           <ol className={cn("flex flex-col", dense ? "gap-2.5" : "gap-3")} aria-label="Conversation">
             <AnimatePresence initial={false}>
               {shown.map((it, i) => {
+                // Photos sent together show as one gallery (on the first one's row).
+                const gal = galleryAt(shown, i)
+                if (gal === "skip") return null
+                if (gal) {
+                  const out = it.kind !== "system" && it.dir === "out"
+                  const who = out ? me : (it.kind === "file" && it.fromProfile) || members?.find((m) => m.id === (it as FileItem).from)?.profile || peer || null
+                  return (
+                    <Row key={it.id} item={it}>
+                      <div className={cn("flex items-end gap-2", out && "flex-row-reverse")}>
+                        <span className="w-8 shrink-0">{who && me && <Avatar profile={who} size={32} />}</span>
+                        <div className={cn("flex min-w-0 flex-1 flex-col gap-1", out ? "items-end" : "items-start")}>
+                          {me && <span className="px-1 text-xs font-medium text-muted-foreground">{out ? "You" : who?.name ?? "Them"}</span>}
+                          <Gallery items={gal} engine={engine} out={out} />
+                        </div>
+                      </div>
+                    </Row>
+                  )
+                }
                 const render = (extra?: React.ReactNode) =>
                   it.kind === "system" ? <SystemRow text={it.text} tone={it.tone} ts={it.ts} /> : it.kind === "text" ? <TextBubble item={it} engine={engine} dense={dense} extra={extra} /> : it.kind === "secret" ? <SecretBubble item={it} engine={engine} peerName={it.fromProfile?.name ?? peer?.name} /> : <FileCard item={it} engine={engine} dense={dense} extra={extra} />
                 const body = render()
@@ -294,6 +313,7 @@ function PlainBubble({ item, engine, dense, extra }: { item: TextItem; engine: S
           {time(item.ts)}
           {out && <Ticks state={item.state} seen={item.seen} />}
         </span>
+        {firstUrl(item.text) && <LinkCard url={firstUrl(item.text)!} out={out} />}
       </motion.div>
       {!out && (
         <Button variant="outline" size="sm" className={cn("h-8 shrink-0 rounded-full px-3 text-xs transition-opacity pointer-coarse:h-10 pointer-coarse:px-4", !item.copied && "pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100")} onClick={copy} aria-label={item.copied ? "Copied. Copy again" : "Copy message"}>
@@ -683,5 +703,169 @@ function Reactable({ item, engine, out, children }: { item: TextItem | FileItem;
         )}
       </AnimatePresence>
     </div>
+  )
+}
+
+const URL_RE = /https?:\/\/[^\s<>"')]+/i
+function firstUrl(text: string) {
+  const m = URL_RE.exec(text)
+  if (!m) return null
+  try {
+    const u = new URL(m[0])
+    return u.protocol === "http:" || u.protocol === "https:" ? u : null
+  } catch {
+    return null
+  }
+}
+const TILE = ["#E2D3FF", "#CFF0DA", "#FFD5C2", "#D3E3FF", "#FFD98A", "#FFCDD3"]
+
+/**
+ * A link card built from the address alone (no page fetch), so links never pass through our server.
+ */
+function LinkCard({ url, out }: { url: URL; out: boolean }) {
+  const host = url.hostname.replace(/^www\./, "")
+  const path = (url.pathname + url.search).replace(/\/$/, "")
+  const tile = TILE[[...host].reduce((a, c) => a + c.charCodeAt(0), 0) % TILE.length]
+  return (
+    <a
+      href={url.href}
+      target="_blank"
+      rel="noreferrer noopener"
+      className={cn("clear-both mt-2 mb-0.5 flex w-full min-w-[220px] items-center gap-3 rounded-2xl p-2 pr-3 whitespace-normal no-underline transition hover:-translate-y-0.5", out ? "bg-white/10 text-white hover:bg-white/15" : "bg-background text-foreground shadow-xs")}
+    >
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl text-lg font-semibold text-[#111] uppercase" style={{ background: tile }} aria-hidden>
+        {host[0]}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold">{host}</span>
+        <span className={cn("block truncate text-xs", out ? "text-white/70" : "text-muted-foreground")}>{path || "Open link"}</span>
+      </span>
+      <ExternalLinkIcon className={cn("size-4 shrink-0", out ? "text-white/70" : "text-muted-foreground")} aria-hidden />
+      <span className="sr-only">(opens in a new tab)</span>
+    </a>
+  )
+}
+
+const isImageItem = (i: TimelineItem): i is FileItem =>
+  i.kind === "file" && i.state === "done" && !!i.url && (i.mime.startsWith("image/") || fileKind(i.name, i.mime) === "image") && i.size < 40 * 1024 * 1024
+/** Two or more finished photos in a row from the same sender, within 2 minutes, form a gallery. */
+function galleryAt(list: TimelineItem[], i: number): FileItem[] | "skip" | null {
+  const it = list[i]
+  if (!isImageItem(it)) return null
+  const fits = (a: FileItem, b: TimelineItem) => isImageItem(b) && b.dir === a.dir && b.from === a.from && Math.abs(b.ts - a.ts) < 120_000
+  if (i > 0 && fits(it, list[i - 1])) return "skip"
+  const run = [it]
+  for (let j = i + 1; j < list.length && fits(run[run.length - 1], list[j]); j++) run.push(list[j] as FileItem)
+  return run.length >= 2 ? run : null
+}
+
+function Gallery({ items, engine, out }: { items: FileItem[]; engine: ShareHatSession; out: boolean }) {
+  const [open, setOpen] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const show = items.slice(0, 4)
+  const extra = items.length - show.length
+  const saveAll = async () => {
+    setBusy(true)
+    try {
+      await saveAllAsZip(items, `ShareHat-photos-${items.length}.zip`)
+      if (!out) items.forEach((i) => engine.markSaved(i.id))
+      buzz(10)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className={cn("flex w-full max-w-[340px] flex-col gap-2 rounded-[20px] p-1.5", out ? "self-end rounded-br-md bg-sky" : "self-start rounded-bl-md bg-mint")}>
+      <div className={cn("grid gap-1.5", show.length === 2 ? "grid-cols-2" : "grid-cols-2")}>
+        {show.map((it, i) => (
+          <button
+            key={it.id}
+            type="button"
+            onClick={() => setOpen(i)}
+            className={cn("relative overflow-hidden rounded-2xl bg-white/60 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40", show.length === 3 && i === 0 && "col-span-2")}
+            aria-label={`Open ${it.name}`}
+          >
+            <img src={it.url} alt="" className={cn("w-full object-cover transition-transform duration-300 hover:scale-105", show.length === 3 && i === 0 ? "aspect-[2/1]" : "aspect-square")} loading="lazy" />
+            {i === 3 && extra > 0 && <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-2xl font-semibold text-white">+{extra}</span>}
+          </button>
+        ))}
+      </div>
+      <div className={cn("flex items-center justify-between gap-2 px-1.5 pb-0.5 text-[13px]", out ? "text-sky-foreground" : "text-mint-foreground")}>
+        <span className="font-medium">{items.length} photos</span>
+        <Button size="sm" variant="white" className="h-8 text-xs text-foreground pointer-coarse:h-10" onClick={saveAll} disabled={busy}>
+          <DownloadIcon className="size-3.5" /> {busy ? "Zipping…" : out ? "Save all" : "Save all"}
+        </Button>
+      </div>
+      {open !== null && <Lightbox items={items} index={open} onIndex={setOpen} onClose={() => setOpen(null)} onSave={(i) => !out && engine.markSaved(i.id)} />}
+    </div>
+  )
+}
+
+/** Full-screen photo viewer: arrows, swipe, keyboard, Save. */
+function Lightbox({ items, index, onIndex, onClose, onSave }: { items: FileItem[]; index: number; onIndex: (i: number) => void; onClose: () => void; onSave: (i: FileItem) => void }) {
+  const it = items[index]
+  const startX = useRef<number | null>(null)
+  const go = (d: number) => onIndex((index + d + items.length) % items.length)
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose()
+      if (e.key === "ArrowRight") go(1)
+      if (e.key === "ArrowLeft") go(-1)
+    }
+    document.addEventListener("keydown", key)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => {
+      document.removeEventListener("keydown", key)
+      document.body.style.overflow = prev
+    }
+  })
+  return (
+    <motion.div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Photo ${index + 1} of ${items.length}: ${it.name}`}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="fixed inset-0 z-50 flex flex-col bg-black/90 text-white"
+      onPointerDown={(e) => (startX.current = e.clientX)}
+      onPointerUp={(e) => {
+        if (startX.current === null) return
+        const dx = e.clientX - startX.current
+        startX.current = null
+        if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1)
+      }}
+    >
+      <div className="flex items-center justify-between gap-3 p-3">
+        <span className="tabular text-sm text-white/80">
+          {index + 1} / {items.length} · {it.name}
+        </span>
+        <div className="flex gap-2">
+          <Button asChild size="sm" variant="white" className="h-9 text-foreground" onClick={() => onSave(it)}>
+            <a href={it.url} download={it.name}>
+              <DownloadIcon className="size-4" /> Save
+            </a>
+          </Button>
+          <Button size="icon-sm" variant="white" className="size-9 text-foreground" onClick={onClose} aria-label="Close">
+            <XIcon />
+          </Button>
+        </div>
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-2 pb-4">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.img key={it.id} src={it.url} alt={it.name} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="max-h-full max-w-full rounded-xl object-contain select-none" draggable={false} />
+        </AnimatePresence>
+        {items.length > 1 && (
+          <>
+            <button type="button" onClick={() => go(-1)} aria-label="Previous photo" className="absolute left-3 flex size-11 items-center justify-center rounded-full bg-white/15 backdrop-blur hover:bg-white/25">
+              <ChevronLeftIcon />
+            </button>
+            <button type="button" onClick={() => go(1)} aria-label="Next photo" className="absolute right-3 flex size-11 items-center justify-center rounded-full bg-white/15 backdrop-blur hover:bg-white/25">
+              <ChevronRightIcon />
+            </button>
+          </>
+        )}
+      </div>
+    </motion.div>
   )
 }

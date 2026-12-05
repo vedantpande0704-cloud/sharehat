@@ -1,6 +1,7 @@
-import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { ArrowUpIcon, EyeIcon, EyeOffIcon, KeyRoundIcon, PaperclipIcon, ShieldCheckIcon, XIcon } from "lucide-react"
+import { ArrowUpIcon, EyeIcon, EyeOffIcon, FileIcon, FolderIcon, KeyRoundIcon, PaperclipIcon, ShieldCheckIcon, XIcon } from "lucide-react"
+import { readDroppedFolders, zipFolder } from "@/lib/zip"
 import { FileTypeIcon } from "./FileTypeIcon"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -8,7 +9,7 @@ import { formatBytes, isOtp, type ShareHatSession } from "@/session/engine"
 import { cn } from "@/lib/utils"
 
 export function Composer({ engine, connected, compact, className }: { engine: ShareHatSession; connected: boolean; compact?: boolean; className?: string }) {
-  const { drafts } = useSyncExternalStore(engine.subscribe, engine.getSnapshot)
+  const { drafts, prefill } = useSyncExternalStore(engine.subscribe, engine.getSnapshot)
   const [text, setText] = useState("")
   // Secret mode: a one-time password/PIN that disappears after the other side opens it.
   const [secret, setSecret] = useState(false)
@@ -16,10 +17,46 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
   const [ttl, setTtl] = useState<30 | 60>(30)
   const [peek, setPeek] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const folderRef = useRef<HTMLInputElement>(null)
+  const [menu, setMenu] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (!menu) return
+    const close = (e: PointerEvent) => !formRef.current?.contains(e.target as Node) && setMenu(false)
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false)
+    document.addEventListener("pointerdown", close)
+    document.addEventListener("keydown", esc)
+    return () => {
+      document.removeEventListener("pointerdown", close)
+      document.removeEventListener("keydown", esc)
+    }
+  }, [menu])
+  const attachFolder = async (list: FileList | null) => {
+    engine.setActivity(null)
+    if (!list?.length) return
+    const files = Array.from(list).map((f) => ({ file: f, path: (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name }))
+    const name = files[0].path.split("/")[0] || "Folder"
+    const t = toast.loading(`Zipping ${name}…`)
+    try {
+      const zip = await zipFolder(files, name)
+      const err = engine.addDrafts([zip])
+      toast.dismiss(t)
+      if (err) toast(err)
+    } catch {
+      toast.dismiss(t)
+      toast("Couldn’t read that folder")
+    }
+  }
   const area = useRef<HTMLTextAreaElement>(null)
   const id = useId()
   // Clue only: if the message is just a 4–8 digit code, offer to send it as an OTP. The sender decides.
   const looksOtp = !secret && drafts.length === 0 && isOtp(text)
+  // Text from the Share menu lands in the box once.
+  useEffect(() => {
+    if (!prefill) return
+    setText((t) => (t ? `${t}\n${prefill}` : prefill))
+    engine.setPrefill("")
+  }, [prefill, engine])
   const has = secret ? !!secretText.trim() : !!text.trim() || drafts.length > 0
   // Grow with the text, Telegram-style, up to ~5 lines.
   useLayoutEffect(() => {
@@ -55,6 +92,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
   }
   return (
     <form
+      ref={formRef}
       className={cn("flex flex-col gap-1.5 rounded-[26px] p-1.5 transition-[background-color,box-shadow] duration-300 focus-within:shadow-[0_0_0_3px_rgba(17,17,17,.08)]", secret ? "bg-[#111] text-white" : "bg-muted", className)}
       onSubmit={(e) => {
         e.preventDefault()
@@ -142,20 +180,51 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
           </motion.ul>
         )}
       </AnimatePresence>
-      <div className="flex items-end gap-2">
+      <div className="relative flex items-end gap-2">
+        <AnimatePresence>
+          {menu && !secret && (
+            <motion.div
+              role="menu"
+              initial={{ opacity: 0, y: 8, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.95 }}
+              transition={{ type: "spring", stiffness: 500, damping: 32 }}
+              className="absolute bottom-full left-0 z-30 mb-2 flex flex-col gap-0.5 rounded-2xl border bg-background p-1.5 text-foreground shadow-[0_12px_32px_-12px_rgba(17,17,17,.35)]"
+              style={{ transformOrigin: "0% 100%" }}
+            >
+              {[
+                { label: "Files or photos", icon: <FileIcon className="size-4" />, act: () => fileRef.current?.click() },
+                { label: "A whole folder", icon: <FolderIcon className="size-4" />, act: () => folderRef.current?.click() },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenu(false)
+                    engine.setActivity("choosing")
+                    // The picker gives no "cancelled" event; the window regaining focus means it closed.
+                    window.addEventListener("focus", () => setTimeout(() => engine.setActivity(null), 300), { once: true })
+                    o.act()
+                  }}
+                  className="flex h-10 items-center gap-2.5 rounded-xl px-3 text-sm font-medium whitespace-nowrap hover:bg-muted pointer-coarse:h-12"
+                >
+                  {o.icon} {o.label}
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
         {!secret && (
         <Button
           type="button"
           variant="white"
           size={compact ? "icon-sm" : "icon"}
           className="pointer-coarse:size-11"
-          onClick={() => {
-            engine.setActivity("choosing")
-            // The picker gives no "cancelled" event; the window regaining focus means it closed.
-            window.addEventListener("focus", () => setTimeout(() => engine.setActivity(null), 300), { once: true })
-            fileRef.current?.click()
-          }}
-          aria-label="Attach files"
+          onClick={() => setMenu((v) => !v)}
+          aria-expanded={menu}
+          aria-haspopup="menu"
+          aria-label="Attach files or a folder"
         >
           <PaperclipIcon />
         </Button>
@@ -178,6 +247,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
           {secret ? <XIcon /> : <KeyRoundIcon />}
         </Button>
         <input ref={fileRef} type="file" multiple hidden onChange={(e) => (attach(e.target.files), (e.target.value = ""))} />
+        <input ref={folderRef} type="file" hidden {...({ webkitdirectory: "", directory: "" } as Record<string, string>)} onChange={(e) => (void attachFolder(e.target.files), (e.target.value = ""))} />
         <label htmlFor={id} className="sr-only">
           Message
         </label>
@@ -267,8 +337,20 @@ export function DropZone({ engine, children, className }: { engine: ShareHatSess
         e.preventDefault()
         setOver(false)
         engine.setActivity(null)
-        const err = engine.addDrafts(Array.from(e.dataTransfer.files))
-        if (err) toast(err)
+        void readDroppedFolders(e.dataTransfer.items).then(async ({ folders, loose }) => {
+          const zips: File[] = []
+          for (const f of folders) {
+            const t = toast.loading(`Zipping ${f.name}…`)
+            try {
+              zips.push(await zipFolder(f.files, f.name))
+            } finally {
+              toast.dismiss(t)
+            }
+          }
+          const all = [...loose, ...zips]
+          const err = all.length ? engine.addDrafts(all) : null
+          if (err) toast(err)
+        })
       }}
     >
       {children}

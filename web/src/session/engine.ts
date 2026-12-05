@@ -136,6 +136,9 @@ export interface Draft {
 export interface Prefs {
   activity: boolean
   receipts: boolean
+  /** Alerts while ShareHat is in the background. */
+  sound: boolean
+  notify: boolean
 }
 
 export interface SessionState {
@@ -155,6 +158,8 @@ export interface SessionState {
   prefs: Prefs
   /** Files attached in the message box, waiting for Send. */
   drafts: Draft[]
+  /** Text handed in from the Share menu, for the message box to pick up. */
+  prefill: string
   /** When the other person last nudged us (drives the shake). */
   nudgedAt: number
   /** Group room (up to 5 devices). */
@@ -260,6 +265,7 @@ export class ShareHatSession {
     peerAway: false,
     prefs: loadPrefs(),
     drafts: [],
+    prefill: "",
     nudgedAt: 0,
     group: false,
     members: [],
@@ -726,6 +732,9 @@ export class ShareHatSession {
     }
     if (add.length) this.set({ drafts: [...this.state.drafts, ...add].slice(0, 20) })
     return err
+  }
+  setPrefill(text: string) {
+    this.set({ prefill: text })
   }
   removeDraft(id: string) {
     const d = this.state.drafts.find((x) => x.id === id)
@@ -1652,11 +1661,11 @@ const PREFS_KEY = "sharehat.prefs"
 function loadPrefs(): Prefs {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || "null")
-    if (p && typeof p === "object") return { activity: p.activity !== false, receipts: p.receipts !== false }
+    if (p && typeof p === "object") return { activity: p.activity !== false, receipts: p.receipts !== false, sound: p.sound !== false, notify: p.notify === true }
   } catch {
     /* ignore */
   }
-  return { activity: true, receipts: true }
+  return { activity: true, receipts: true, sound: true, notify: false }
 }
 function savePrefs(p: Prefs) {
   try {
