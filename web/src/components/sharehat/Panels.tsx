@@ -82,8 +82,8 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
           </Button>
         )}
         {canSwitch && !group && (
-          <Button variant="secondary" onClick={() => engine.makeGroup()}>
-            <UsersIcon /> Make it a group
+          <Button onClick={() => engine.makeGroup()} className="bg-lavender text-lavender-foreground shadow-[inset_0_0_0_1.5px_rgba(62,52,128,.25)] hover:bg-lavender/70">
+            <UsersIcon /> Create group
           </Button>
         )}
         {canSwitch && group && (
