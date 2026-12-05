@@ -266,7 +266,7 @@ function Content(props: {
         </div>
         <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} state={state} engine={engine} />
       </div>
-      <section className="min-h-0 flex-1 overflow-y-auto border-t pt-5" aria-label="Messages and files">
+      <section className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto border-t pt-5" aria-label="Messages and files">
         <Conversation
           me={myProfile()}
           peer={state.peerProfile}

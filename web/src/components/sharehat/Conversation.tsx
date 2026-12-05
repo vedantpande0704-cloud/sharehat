@@ -210,12 +210,12 @@ function TextBubble({ item, engine, dense }: { item: TextItem; engine: ShareHatS
     }
   }
   return (
-    <div className={cn("group flex max-w-[92%] flex-col gap-1 sm:max-w-[78%] lg:max-w-[66%]", out ? "items-end self-end" : "items-start self-start pointer-fine:flex-row pointer-fine:items-center pointer-fine:gap-2")}>
+    <div className={cn("group flex min-w-0 max-w-[92%] flex-col gap-1 sm:max-w-[78%] lg:max-w-[66%]", out ? "items-end self-end" : "items-start self-start pointer-fine:flex-row pointer-fine:items-center pointer-fine:gap-2")}>
       <motion.div
         animate={flash ? { scale: [1, 0.96, 1] } : { scale: 1 }}
         transition={{ duration: 0.3 }}
         className={cn(
-          "relative px-3.5 pt-2 pb-1.5 leading-relaxed break-words whitespace-pre-wrap",
+          "relative min-w-0 max-w-full px-3.5 pt-2 pb-1.5 leading-relaxed whitespace-pre-wrap wrap-anywhere",
           dense ? "text-[13px]" : "text-[15px]",
           out
             ? queued
@@ -226,7 +226,7 @@ function TextBubble({ item, engine, dense }: { item: TextItem; engine: ShareHatS
         )}
       >
         {linkify(item.text) ? (
-          <a href={item.text} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 break-all">
+          <a href={item.text} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 wrap-anywhere">
             {item.text}
           </a>
         ) : (

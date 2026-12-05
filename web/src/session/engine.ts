@@ -77,6 +77,12 @@ export interface SystemItem {
 }
 export type TimelineItem = TextItem | FileItem | SystemItem
 export type Activity = "typing" | "choosing" | "dragging"
+export interface Draft {
+  id: string
+  file: File
+  /** Thumbnail for images. */
+  preview?: string
+}
 /** Privacy: share typing/activity/away/copied/saved; send and show read receipts. */
 export interface Prefs {
   activity: boolean
@@ -98,6 +104,8 @@ export interface SessionState {
   peerActivity: Activity | null
   peerAway: boolean
   prefs: Prefs
+  /** Files attached in the message box, waiting for Send. */
+  drafts: Draft[]
   items: TimelineItem[]
   joinError: { code: string; reason: JoinErrorReason } | null
   endReason: EndReason | null
@@ -178,6 +186,7 @@ export class ShareHatSession {
     peerActivity: null,
     peerAway: false,
     prefs: loadPrefs(),
+    drafts: [],
     items: [],
     joinError: null,
     endReason: null,
@@ -507,6 +516,39 @@ export class ShareHatSession {
     this.sendQueue.push(t)
     this.pumpQueue()
     return null
+  }
+
+  /** Attach files to the message box. Returns an error for any file that can't be sent. */
+  addDrafts(files: File[]): string | null {
+    let err: string | null = null
+    const add: Draft[] = []
+    for (const file of files) {
+      if (file.size > MAX_FILE_SIZE) {
+        err = `${file.name} is ${formatBytes(file.size)}. The limit is 2 GB per file.`
+        continue
+      }
+      const isImage = file.type.startsWith("image/") && file.size < 25 * 1024 * 1024
+      add.push({ id: uid(), file, preview: isImage ? URL.createObjectURL(file) : undefined })
+    }
+    if (add.length) this.set({ drafts: [...this.state.drafts, ...add].slice(0, 20) })
+    return err
+  }
+  removeDraft(id: string) {
+    const d = this.state.drafts.find((x) => x.id === id)
+    if (d?.preview) URL.revokeObjectURL(d.preview)
+    this.set({ drafts: this.state.drafts.filter((x) => x.id !== id) })
+  }
+  /** Send everything attached. Returns an error if files have to wait for a connection. */
+  sendDrafts(): string | null {
+    if (!this.state.drafts.length) return null
+    if (this.state.status !== "connected") return "Files send once a device is connected. They’ll stay attached."
+    let err: string | null = null
+    for (const d of this.state.drafts) {
+      err = this.sendFile(d.file) ?? err
+      if (d.preview) URL.revokeObjectURL(d.preview)
+    }
+    this.set({ drafts: [] })
+    return err
   }
 
   cancelTransfer(id: string) {
