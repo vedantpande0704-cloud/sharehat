@@ -395,7 +395,7 @@ export function PollCard({ item, engine, members }: { item: PollItem; engine: Sh
       <span className="flex items-center gap-1.5 text-xs font-semibold">
         <BarChart3Icon className="size-3.5" /> Poll
       </span>
-      <p className="text-[15px] leading-snug font-semibold wrap-anywhere">{item.question}</p>
+      <p translate="no" className="text-[15px] leading-snug font-semibold wrap-anywhere">{item.question}</p>
       <ul className="flex flex-col gap-1.5">
         {item.options.map((o, i) => {
           const n = votes.filter((v) => v === i).length
@@ -414,7 +414,7 @@ export function PollCard({ item, engine, members }: { item: PollItem; engine: Sh
                 <span className={cn("relative flex size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-current transition", picked && "bg-lavender-foreground text-white")}>
                   <AnimatePresence>{picked && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={pop}><CheckIcon className="size-3" strokeWidth={3} /></motion.span>}</AnimatePresence>
                 </span>
-                <span className="relative min-w-0 flex-1 wrap-anywhere">{o}</span>
+                <span translate="no" className="relative min-w-0 flex-1 wrap-anywhere">{o}</span>
                 {total > 0 && <span className="tabular relative text-xs font-semibold">{Math.round(share * 100)}%</span>}
               </button>
             </li>
@@ -422,7 +422,7 @@ export function PollCard({ item, engine, members }: { item: PollItem; engine: Sh
         })}
       </ul>
       <span className="tabular text-[11px] opacity-80">
-        {total ? `${total} of ${people} voted` : "No votes yet · tap to vote"} · {time(item.ts)}
+        {`${total ? `${total} of ${people} voted` : "No votes yet · tap to vote"} · ${time(item.ts)}`}
       </span>
     </div>
   )

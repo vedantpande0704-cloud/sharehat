@@ -51,7 +51,7 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
           <h2 className="text-base font-semibold tracking-tight md:text-lg">{title}</h2>
           <p className="text-sm text-muted-foreground">
             {group ? (
-              <>Share this code with up to {Math.max(0, 4 - joined.length)} more {4 - joined.length === 1 ? "person" : "people"}.</>
+              <>{`Share this code with up to ${Math.max(0, 4 - joined.length)} more ${4 - joined.length === 1 ? "person" : "people"}.`}</>
             ) : (
               <>
                 You’re <span className="font-medium text-foreground">{me.name}</span>. Type this code on the other device.
@@ -239,11 +239,11 @@ export function EndedPanel({ state, engine }: { state: SessionState; engine: Sha
     <CenteredNotice tone="muted" title={title} body={body}>
       {unsaved.length > 0 && (
         <div className="mb-2 w-full rounded-2xl bg-peach p-4 text-left text-sm text-peach-foreground">
-          <p className="font-medium">You haven’t saved {unsaved.length === 1 ? "this file" : "these files"} yet. {unsaved.length === 1 ? "It’s" : "They’re"} only in this tab and will be gone when you start a new session.</p>
+          <p className="font-medium">{`You haven’t saved ${unsaved.length === 1 ? "this file" : "these files"} yet. ${unsaved.length === 1 ? "It’s" : "They’re"} only in this tab and will be gone when you start a new session.`}</p>
           <ul className="mt-3 flex flex-col gap-2">
             {unsaved.map((f) => (
               <li key={f.id} className="flex items-center justify-between gap-3 rounded-xl bg-white px-3 py-2 text-foreground">
-                <span className="truncate">{f.name}</span>
+                <span translate="no" className="truncate">{f.name}</span>
                 <Button asChild size="sm" variant="secondary" onClick={() => engine.markSaved(f.id)}>
                   <a href={f.url} download={f.name}>
                     Save
@@ -310,7 +310,7 @@ function MyDevices({ state, engine }: { state: SessionState; engine: ShareHatSes
               <span className={cn("absolute -right-0.5 -bottom-0.5 size-3 rounded-full ring-2 ring-white", d.online ? "bg-mint-strong" : "bg-muted-foreground/50")} aria-hidden />
             </span>
             <span className="min-w-0">
-              <span className="block max-w-40 truncate text-sm font-semibold">{d.name}</span>
+              <span translate="no" className="block max-w-40 truncate text-sm font-semibold">{d.name}</span>
               <span className="block max-w-40 truncate text-xs text-muted-foreground">{d.online ? "Online now" : d.device}</span>
             </span>
             {d.online ? (

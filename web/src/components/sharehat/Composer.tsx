@@ -187,7 +187,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
                     <FileTypeIcon name={d.file.name} mime={d.file.type} size={40} />
                   )}
                   <span className="min-w-0">
-                    <span className="block truncate text-[13px] font-medium" title={d.file.name}>
+                    <span translate="no" className="block truncate text-[13px] font-medium" title={d.file.name}>
                       {d.file.name}
                     </span>
                     <span className="tabular block text-xs text-muted-foreground">{formatBytes(d.file.size)}</span>

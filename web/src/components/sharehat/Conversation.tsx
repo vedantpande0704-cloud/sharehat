@@ -303,11 +303,11 @@ function PlainBubble({ item, engine, dense, extra }: { item: TextItem; engine: S
         )}
       >
         {linkify(item.text) ? (
-          <a href={item.text} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 wrap-anywhere">
+          <a translate="no" href={item.text} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 wrap-anywhere">
             {item.text}
           </a>
         ) : (
-          item.text
+          <span translate="no">{item.text}</span>
         )}
         {/* Telegram puts time + ticks inside the bubble, bottom-right. */}
         <span className={cn("tabular float-right mt-1.5 ml-3 inline-flex translate-y-0.5 items-center gap-1 text-[11px] leading-none", out ? "opacity-70" : "text-muted-foreground")}>
@@ -405,7 +405,7 @@ function FileCard({ item, engine, dense, extra }: { item: FileItem; engine: Shar
           </AnimatePresence>
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate font-semibold" title={item.name}>
+          <span translate="no" className="truncate font-semibold" title={item.name}>
             {item.name}
           </span>
           <span className="tabular text-[13px] opacity-90" aria-live={live ? "off" : "polite"}>
@@ -576,7 +576,7 @@ function SecretBubble({ item, engine, peerName }: { item: SecretItem; engine: Sh
         </>
       ) : (
         <>
-          <code className="rounded-xl bg-white px-3 py-2.5 font-mono text-[15px] break-all text-foreground select-all">{item.text}</code>
+          <code translate="no" className="rounded-xl bg-white px-3 py-2.5 font-mono text-[15px] break-all text-foreground select-all">{item.text}</code>
           <div className="flex items-center gap-3">
             <Button size="sm" variant="white" className="h-9 text-foreground pointer-coarse:h-11" onClick={copy}>
               {copied ? <CheckIcon className="text-mint-strong" /> : <CopyIcon />} {copied ? "Copied" : "Copy"}
@@ -739,7 +739,7 @@ function LinkCard({ url, out }: { url: URL; out: boolean }) {
         {host[0]}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">{host}</span>
+        <span translate="no" className="block truncate text-sm font-semibold">{host}</span>
         <span className={cn("block truncate text-xs", out ? "text-white/70" : "text-muted-foreground")}>{path || "Open link"}</span>
       </span>
       <ExternalLinkIcon className={cn("size-4 shrink-0", out ? "text-white/70" : "text-muted-foreground")} aria-hidden />
@@ -840,7 +840,7 @@ function Lightbox({ items, index, onIndex, onClose, onSave }: { items: FileItem[
     >
       <div className="flex items-center justify-between gap-3 p-3">
         <span className="tabular text-sm text-white/80">
-          {index + 1} / {items.length} · {it.name}
+          {index + 1} / {items.length} · <span translate="no">{it.name}</span>
         </span>
         <div className="flex gap-2">
           <Button asChild size="sm" variant="white" className="h-9 text-foreground" onClick={() => onSave(it)}>

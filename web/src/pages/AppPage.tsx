@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { getLang, setLang, startTranslating, stopTranslating, subscribeLang } from "@/lib/i18n"
 import { Link, useSearchParams } from "react-router-dom"
 import {
   CircleHelpIcon,
@@ -14,6 +15,7 @@ import {
   PuzzleIcon,
   RefreshCwIcon,
   ShieldIcon,
+  LanguagesIcon,
   type LucideIcon,
 } from "lucide-react"
 import { AnimatePresence, animate, motion } from "motion/react"
@@ -45,7 +47,36 @@ import { SERVER_URL } from "@/lib/config"
 
 type View = "connect" | "chat"
 
+function LangChoice() {
+  const lang = useSyncExternalStore(subscribeLang, getLang, () => "en" as const)
+  return (
+    <div role="radiogroup" aria-label="Language" className="flex shrink-0 gap-1" translate="no">
+      {([["en", "English"], ["hi", "हिन्दी"]] as const).map(([v, label]) => (
+        <Button key={v} type="button" size="sm" role="radio" aria-checked={lang === v} variant={lang === v ? "default" : "white"} className="h-8 px-3 pointer-coarse:h-10" onClick={() => setLang(v)}>
+          {label}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+/** Switches the app between English and Hindi (shows the other language's own name). */
+function LangToggle({ className }: { className?: string }) {
+  const lang = useSyncExternalStore(subscribeLang, getLang, () => "en" as const)
+  return (
+    <button type="button" translate="no" className={className} onClick={() => setLang(lang === "hi" ? "en" : "hi")} aria-label={lang === "hi" ? "Switch to English" : "हिन्दी में बदलें"}>
+      <LanguagesIcon className="size-4" /> {lang === "hi" ? "English" : "हिन्दी"}
+    </button>
+  )
+}
+
 export default function AppPage() {
+  const lang = useSyncExternalStore(subscribeLang, getLang, () => "en" as const)
+  useEffect(() => {
+    if (lang === "hi") startTranslating()
+    else stopTranslating()
+  }, [lang])
+  useEffect(() => () => stopTranslating(), [])
   const [params, setParams] = useSearchParams()
   const initialRoom = useMemo(() => params.get("room"), []) // eslint-disable-line react-hooks/exhaustive-deps
   const { engine, state } = useShareHatSession({ serverUrl: SERVER_URL, initialRoom })
@@ -385,7 +416,7 @@ function Content(props: {
           <motion.div key="remember" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="flex shrink-0 flex-wrap items-center gap-3 rounded-2xl bg-mint px-4 py-3 text-mint-foreground">
             <Avatar profile={state.peerProfile} size={32} />
             <p className="min-w-0 flex-1 text-sm">
-              <strong className="font-semibold">Remember {state.peerProfile.name}?</strong> Next time, connect with one tap, no code.
+              <strong className="font-semibold">{`Remember ${state.peerProfile.name}?`}</strong> Next time, connect with one tap, no code.
             </p>
             <div className="flex gap-2">
               <Button size="sm" className="h-9 pointer-coarse:h-11" onClick={() => engine.rememberPeer()}>
@@ -457,6 +488,7 @@ function Sidebar({ state, engine, nav, canEnd, onEnd, onHow, onCollapse }: { sta
       <Link to="/extension" className={item}>
         <PuzzleIcon className="size-4" /> Chrome extension
       </Link>
+      <LangToggle className={item} />
 
       {state.roomCode && state.status !== "ended" && (
         <div className="mt-auto flex flex-col gap-3 rounded-2xl bg-white/70 p-3.5">
@@ -569,6 +601,13 @@ function PrivacyDialog({ open, onOpenChange, state, engine }: { open: boolean; o
                 </Button>
               ))}
             </div>
+          </div>
+          <div className={row}>
+            <span>
+              <span className="block font-medium">Language</span>
+              <span className="block text-sm text-muted-foreground">English or Hindi.</span>
+            </span>
+            <LangChoice />
           </div>
           <label className={row}>
             <span>
