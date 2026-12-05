@@ -8,12 +8,12 @@ export const PAGE_URL = `${SITE}/about`
 export const SEO = {
   title: "ShareHat: Send files from phone to laptop, no app, no login",
   description:
-    "Free, browser-based file sharing between any two devices. Scan a QR or type a 6-character code to send files up to 2 GB, photos, links and text from iPhone or Android to Windows, Mac or Chromebook. Encrypted, nothing stored.",
+    "Free, browser-based file sharing between any two devices. Scan a QR or type a 6-character code to send files up to 2 GB, photos, links and text from iPhone or Android to Windows, Mac or Chromebook. Group rooms for up to 5, voice notes, self-destructing passwords. Encrypted, nothing stored.",
 }
 
 /** One-sentence definition: the line AI answer engines quote. */
 export const DEFINITION =
-  "ShareHat is a free web app that sends files, photos, links and text directly between any two devices. Open it in a browser, scan a QR code or type a 6-character code, and it connects the devices peer-to-peer, encrypted in transit, with nothing stored on a server."
+  "ShareHat is a free web app that sends files, photos, links and text directly between any two devices. Open it in a browser, scan a QR code or type a 6-character code, and it connects the devices peer-to-peer, encrypted in transit, with nothing stored on a server. It also does group rooms for up to five devices, voice notes, polls and passwords that disappear after they're opened."
 
 export const FACTS = [
   { value: "0", unit: "apps", label: "Runs in any browser" },
@@ -48,6 +48,8 @@ export const COMPARE = {
     { label: "Devices can be far apart or on different networks", values: [true, false, false, true] },
     { label: "Large files (up to 2 GB)", values: [true, true, true, false] },
     { label: "Nothing kept on a server", values: [true, true, true, false] },
+    { label: "Group rooms (up to 5 devices)", values: [true, false, false, true] },
+    { label: "Passwords that disappear after opening", values: [true, false, false, false] },
   ],
 }
 
@@ -83,5 +85,25 @@ export const FAQ = [
   {
     q: "Can I send text, links or OTP codes too?",
     a: "Yes. Type or paste any text, link or one-time code and it appears on the other device with a one-tap Copy button.",
+  },
+  {
+    q: "How do I send a password safely?",
+    a: "Tap the key icon in the message box and type the password or PIN. It travels encrypted, the other person sees a warning to check no one is around, and it disappears 30 seconds or 1 minute after they open it. It is never stored.",
+  },
+  {
+    q: "Can more than two people join?",
+    a: "Yes. Tap Create group on the Connect screen and share the code. Up to five devices can join one room; everyone sees every message and file, and the person who made it can lock the room or remove someone.",
+  },
+  {
+    q: "Can I send voice notes, doodles or polls?",
+    a: "Yes. Tap the mic to record a voice note, or open the paperclip menu for the doodle pad and polls. Polls work in one-to-one chats and groups, with live results.",
+  },
+  {
+    q: "What if the connection drops during a big file?",
+    a: "The transfer pauses and continues from where it stopped once the devices reconnect, so a 2 GB video doesn't start again from zero. Remembered devices can also reconnect with one tap, without a new code.",
+  },
+  {
+    q: "Is ShareHat available in Hindi?",
+    a: "Yes. The app can switch between English and Hindi, and opens in Hindi automatically on phones and browsers set to Hindi. It also has a dark mode and can be installed to the home screen.",
   },
 ]

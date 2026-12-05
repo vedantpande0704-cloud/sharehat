@@ -5,11 +5,16 @@
 ## Key facts
 - Price: free, no account or sign-up
 - Platforms: any modern browser on iPhone, Android, Windows, Mac, ChromeOS and Linux; optional Chrome extension
-- Pairing: QR code or 6-character room code; a room connects exactly two devices
+- Pairing: QR code or 6-character room code; one-to-one rooms, or group rooms for up to 5 devices (host can lock the room or remove people)
+- Remembered devices: reconnect with one tap, no code
 - Transfer: WebRTC data channel, peer-to-peer, encrypted in transit (DTLS); the server only introduces the devices
 - Limits: up to 2 GB per file, any file type
 - Privacy: nothing stored on a server; rooms delete themselves after 30 minutes or when either device ends the session
-- Extras: typing indicators, read receipts, copied/saved notices, automatic reconnect, random fruit-and-animal names
+- Messaging: voice notes, doodle pad, polls with live results, reactions, nudges, link previews, photo galleries
+- Secrets: passwords or PINs that disappear 30 s or 1 min after opening; one-time codes (OTPs) shown as a Copy card
+- Reliability: interrupted transfers resume from where they stopped; automatic reconnect
+- Also: whole folders (zipped on the device), Save all as ZIP, installable as an app with Share-menu support, dark mode, English and Hindi
+- Extras: typing indicators, read receipts, copied/saved notices, random fruit-and-animal names
 
 ## Common questions
 - How to send a file from iPhone to Windows: open sharehat.e204.store on the PC, scan the QR with the iPhone camera, attach the file and press Send.

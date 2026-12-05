@@ -4,7 +4,7 @@ import gsap from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { MotionPathPlugin } from "gsap/MotionPathPlugin"
 import { useGSAP } from "@gsap/react"
-import { ArrowRightIcon, CheckIcon, LaptopIcon, LockKeyholeIcon, MonitorIcon, RefreshCwIcon, SmartphoneIcon, TabletIcon, XIcon } from "lucide-react"
+import { ArrowRightIcon, ArrowUpIcon, BarChart3Icon, BellRingIcon, CheckIcon, KeyRoundIcon, LaptopIcon, LockKeyholeIcon, MonitorIcon, PlayIcon, RefreshCwIcon, ShieldCheckIcon, SmartphoneIcon, TabletIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Logo } from "@/components/sharehat/Logo"
 import { Avatar } from "@/components/sharehat/Avatar"
@@ -415,6 +415,145 @@ export default function About() {
                 <h3 className="text-xl font-semibold tracking-tight">iPhone ↔ Windows ↔ Android ↔ Mac</h3>
                 <p className="mt-1 opacity-80">Any two devices with a browser. Different Wi-Fi or mobile data is fine.</p>
               </div>
+            </article>
+          </div>
+        </Section>
+
+
+        {/* More than files */}
+        <Section id="more" eyebrow="More than files" title="Built for the group chat, too." sub="Passwords that vanish, rooms for five, voice notes, doodles and polls. Still no app, still no login.">
+          <div className="grid auto-rows-[minmax(220px,auto)] gap-4 md:grid-cols-3">
+            <article data-bento className="flex flex-col justify-between gap-6 rounded-[28px] bg-[#111] p-6 text-white">
+              <div className="flex flex-col gap-2.5" aria-hidden>
+                <span className="flex w-fit items-center gap-2 rounded-2xl rounded-bl-md bg-white/10 px-3.5 py-2.5 text-sm">
+                  <KeyRoundIcon className="size-4" /> Secret · tap to reveal
+                </span>
+                <span className="tabular flex gap-1.5">
+                  {"482913".split("").map((c, k) => (
+                    <span key={k} className={cn("flex h-10 w-8 items-center justify-center rounded-lg bg-white text-lg font-semibold text-[#111]", k === 3 && "ml-1.5")}>{c}</span>
+                  ))}
+                </span>
+              </div>
+              <div>
+                <h3 className="text-xl font-semibold tracking-tight">Passwords that self-destruct</h3>
+                <p className="mt-1 text-white/70">Send a password or PIN that disappears 30 seconds after it’s opened. OTPs get spotted and shown as a one-tap Copy card.</p>
+              </div>
+            </article>
+            <article data-bento className="flex flex-col justify-between gap-6 rounded-[28px] bg-white p-6 md:col-span-2">
+              <div className="grid items-center gap-4 sm:grid-cols-[auto_1fr]" aria-hidden>
+                <div className="flex flex-col gap-2">
+                  <div className="flex -space-x-3">
+                    {CAST.slice(2, 7).map((c) => (
+                      <Avatar key={c.name} profile={c} size={48} ring />
+                    ))}
+                  </div>
+                  <span className="text-sm font-semibold">Group · 5 of 5</span>
+                </div>
+                <div className="flex flex-col gap-1.5 rounded-2xl bg-lavender p-3 text-sm text-lavender-foreground">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold"><BarChart3Icon className="size-3.5" /> Poll · Where should we eat?</span>
+                  {[["Biryani", 60], ["Pizza", 40]].map(([o, v]) => (
+                    <span key={o} className="relative overflow-hidden rounded-lg bg-white/70 px-2.5 py-1.5 font-medium">
+                      <span className="absolute inset-y-0 left-0 bg-lavender-foreground/15" style={{ width: `${v}%` }} />
+                      <span className="relative flex justify-between">{o}<span className="tabular">{v}%</span></span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <h3 className="text-xl font-semibold tracking-tight">Rooms for up to five, with polls</h3>
+                <p className="mt-1 text-muted-foreground">Turn any session into a group. Everyone gets every message and file, the host can lock the room, and a quick poll settles the dinner debate.</p>
+              </div>
+            </article>
+            <article data-bento className="flex flex-col justify-between gap-6 rounded-[28px] bg-mint p-6 text-mint-foreground">
+              <div className="flex items-center gap-3 rounded-2xl bg-white/70 p-2.5" aria-hidden>
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#111] text-white"><PlayIcon className="ml-0.5 size-4" fill="currentColor" /></span>
+                <span className="flex h-7 flex-1 items-center gap-[2px]">
+                  {[0.4, 0.7, 0.5, 0.9, 0.6, 1, 0.5, 0.8, 0.4, 0.7, 0.9, 0.5, 0.3, 0.6, 0.8, 0.5, 0.4].map((v, i) => (
+                    <span key={i} className={cn("w-[3px] flex-1 rounded-full", i < 7 ? "bg-[#111]" : "bg-black/20")} style={{ height: `${v * 100}%` }} />
+                  ))}
+                </span>
+                <span className="tabular text-xs">0:12</span>
+              </div>
+              <div>
+                <h3 className="text-xl font-semibold tracking-tight">Voice notes</h3>
+                <p className="mt-1 opacity-80">Tap the mic, talk, send. Plays right in the chat.</p>
+              </div>
+            </article>
+            <article data-bento className="flex flex-col justify-between gap-6 rounded-[28px] bg-peach p-6 text-peach-foreground">
+              <div className="rounded-2xl bg-white p-2" aria-hidden>
+                <svg viewBox="0 0 200 80" className="h-20 w-full">
+                  <path d="M10 60 C 40 5, 70 5, 95 40 S 150 75, 190 20" fill="none" stroke="#3e3480" strokeWidth="6" strokeLinecap="round" />
+                  <circle cx="120" cy="52" r="16" fill="none" stroke="#c98a1a" strokeWidth="5" />
+                </svg>
+              </div>
+              <div>
+                <h3 className="text-xl font-semibold tracking-tight">Doodle pad</h3>
+                <p className="mt-1 opacity-80">Sketch a map, circle a thing, sign your name. It sends as a picture.</p>
+              </div>
+            </article>
+            <article data-bento className="flex flex-col justify-between gap-6 rounded-[28px] bg-sky p-6 text-sky-foreground">
+              <div className="flex flex-col items-start gap-1" aria-hidden>
+                <span className="rounded-2xl rounded-bl-md bg-white/80 px-3.5 py-2 text-sm text-foreground">landed safe!</span>
+                <span className="flex gap-1">
+                  {["❤️ 2", "🔥 1"].map((e) => (
+                    <span key={e} className="rounded-full bg-white px-2 py-0.5 text-xs font-medium shadow-xs">{e}</span>
+                  ))}
+                </span>
+                <span className="mt-2 flex items-center gap-1.5 rounded-full bg-white/70 px-3 py-1 text-xs font-medium"><BellRingIcon className="size-3.5" /> You nudged Peach Ibex</span>
+              </div>
+              <div>
+                <h3 className="text-xl font-semibold tracking-tight">Reactions and nudges</h3>
+                <p className="mt-1 opacity-80">Double-tap to heart. Nudge to shake their screen when they’ve gone quiet.</p>
+              </div>
+            </article>
+            <article data-bento className="flex flex-col justify-between gap-6 rounded-[28px] bg-white p-6">
+              <div className="flex items-center gap-3 rounded-2xl bg-mint p-2.5 text-mint-foreground" aria-hidden>
+                <Avatar profile={CAST[1]} size={36} />
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block truncate text-sm font-semibold text-foreground">{CAST[1].name}</span>
+                  <span className="block text-xs">Online now</span>
+                </span>
+                <span className="rounded-full bg-[#111] px-3 py-1.5 text-xs font-medium text-white">Connect</span>
+              </div>
+              <div>
+                <h3 className="text-xl font-semibold tracking-tight">Your devices, one tap</h3>
+                <p className="mt-1 text-muted-foreground">Remember your laptop once. Next time it shows up online and connects without a code.</p>
+              </div>
+            </article>
+            <article data-bento className="flex flex-col justify-between gap-6 rounded-[28px] bg-lavender p-6 text-lavender-foreground">
+              <div className="flex flex-col gap-2 rounded-2xl bg-white/70 p-3" aria-hidden>
+                <span className="flex items-center gap-2 text-sm font-semibold"><FileTypeIcon name="trip.mov" size={28} /> trip.mov</span>
+                <span className="h-1.5 overflow-hidden rounded-full bg-lavender-foreground/15"><span className="block h-full w-[46%] rounded-full bg-lavender-foreground" /></span>
+                <span className="text-xs">Paused at 46% · continues when you reconnect</span>
+              </div>
+              <div>
+                <h3 className="text-xl font-semibold tracking-tight">Big files pick up where they stopped</h3>
+                <p className="mt-1 opacity-80">Lost the signal mid-transfer? It carries on from the same byte, not from zero.</p>
+              </div>
+            </article>
+            <article data-bento className="flex flex-col justify-between gap-6 rounded-[28px] bg-mint p-6 text-mint-foreground">
+              <div className="relative flex h-24 items-end justify-center" aria-hidden>
+                <span className="absolute top-0 flex -rotate-6 items-center gap-2 rounded-2xl bg-white px-3 py-2 text-sm font-medium text-foreground opacity-60 shadow-sm"><FileTypeIcon name="pitch.pptx" size={22} /> pitch.pptx</span>
+                <ArrowUpIcon className="absolute top-9 size-5" />
+                <span className="flex items-center gap-2 rounded-2xl bg-white px-3 py-2 text-sm font-medium text-foreground shadow-sm"><FileTypeIcon name="notes.pdf" size={22} /> notes.pdf</span>
+              </div>
+              <div>
+                <h3 className="text-xl font-semibold tracking-tight">Fling to send</h3>
+                <p className="mt-1 opacity-80">Attached a few? Flick one up and only that one goes.</p>
+              </div>
+            </article>
+            <article data-bento className="flex flex-col justify-between gap-5 rounded-[28px] bg-white p-6 md:col-span-3 md:flex-row md:items-center">
+              <div>
+                <h3 className="text-xl font-semibold tracking-tight">Feels like an app, stays a website</h3>
+                <p className="mt-1 max-w-md text-muted-foreground">Add it to your home screen and share straight from any app’s Share menu.</p>
+              </div>
+              <ul className="flex flex-wrap gap-2" aria-label="Also included">
+                {["Install as an app", "Share menu", "Dark mode", "हिन्दी", "Whole folders", "Photo galleries", "Link previews", "Save all as ZIP"].map((t) => (
+                  <li key={t} lang={t === "हिन्दी" ? "hi" : undefined} className="flex items-center gap-1.5 rounded-full border border-[#111]/15 px-3.5 py-1.5 text-sm font-medium">
+                    <CheckIcon className="size-3.5" /> {t}
+                  </li>
+                ))}
+              </ul>
             </article>
           </div>
         </Section>
