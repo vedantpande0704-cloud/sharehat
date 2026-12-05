@@ -193,7 +193,7 @@ function Content(props: {
   onGoConnect: () => void
 }) {
   const { state, engine, view, filter, setFilter } = props
-  const scroll = "flex-1 overflow-y-auto px-4 py-6 md:px-7"
+  const scroll = "flex-1 overflow-y-auto px-4 py-5 md:px-7"
 
   if (state.status === "offline" && !state.roomCode) return <div className={scroll}><OfflinePanel /></div>
   if (state.status === "ended" && state.joinError) return <div className={scroll}><LinkErrorPanel state={state} engine={engine} onTypeCode={() => engine.startNewSession()} /></div>

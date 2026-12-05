@@ -23,6 +23,7 @@ export function JoinForm({
   onEdit,
   busy,
   compact,
+  bare,
 }: {
   onJoin: (code: string) => void
   onScan?: () => void
@@ -30,6 +31,8 @@ export function JoinForm({
   onEdit?: () => void
   busy?: boolean
   compact?: boolean
+  /** Label for screen readers only and no hint line (used inside a titled section). */
+  bare?: boolean
 }) {
   const [code, setCode] = useState("")
   const id = useId()
@@ -42,7 +45,7 @@ export function JoinForm({
         onJoin(code)
       }}
     >
-      <Label htmlFor={id}>Their code</Label>
+      <Label htmlFor={id} className={cn(bare && "sr-only")}>Their code</Label>
       <div className="flex gap-2">
         <Input
           id={id}
@@ -71,7 +74,7 @@ export function JoinForm({
             <strong className="font-medium">{msg.title}.</strong> {msg.body}
           </span>
         </p>
-      ) : (
+      ) : bare ? null : (
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">
           Not case-sensitive.
         </p>

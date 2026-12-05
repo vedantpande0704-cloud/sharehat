@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { CheckIcon, CircleAlertIcon, LinkIcon, RefreshCwIcon, ScanLineIcon, WifiOffIcon } from "lucide-react"
+import { CheckIcon, CircleAlertIcon, LinkIcon, QrCodeIcon, RefreshCwIcon, ScanLineIcon, WifiOffIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Avatar } from "./Avatar"
@@ -31,62 +31,65 @@ export async function shareInvite(engine: ShareHatSession) {
 export function PairingPanel({ state, engine, onScan, mobile }: { state: SessionState; engine: ShareHatSession; onScan: () => void; mobile?: boolean }) {
   const joining = state.status === "joining"
   const me = myProfile()
+  const [showQr, setShowQr] = useState(false)
+  const title = state.status === "connecting" ? "Found it. Connecting…" : state.peerLeft ? `${state.peerLeft} left` : "Looking for your other device"
   const share = (
-    <section aria-labelledby="share-title" className="flex min-w-0 flex-wrap items-center gap-x-10 gap-y-6 rounded-3xl border p-5 md:p-8">
-      <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-5">
-        <div className="flex items-center gap-4">
-          <Avatar profile={me} size={mobile ? 56 : 64} />
-          <div className="min-w-0">
-            <h2 id="share-title" className="text-lg font-semibold tracking-tight">
-              {state.status === "connecting" ? "Found it. Connecting…" : state.peerLeft ? `${state.peerLeft} left` : "Looking for your other device"}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              You’re <span className="font-medium text-foreground">{me.name}</span>. Scan the QR or type this code there.
-            </p>
-          </div>
-        </div>
-        <CodeTiles key={state.roomCode} code={state.roomCode} size={mobile ? "md" : "lg"} />
-        <div className="flex flex-wrap gap-2">
-          <CopyInviteButton engine={engine} disabled={!state.roomCode} mobile={mobile} />
-          <Button variant="secondary" onClick={() => engine.newCode()} disabled={state.status !== "waiting"}>
-            <RefreshCwIcon /> New code
-          </Button>
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <Avatar profile={me} size={mobile ? 44 : 52} />
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold tracking-tight md:text-lg">{title}</h2>
+          <p className="text-sm text-muted-foreground">
+            You’re <span className="font-medium text-foreground">{me.name}</span>. Type this code on the other device.
+          </p>
         </div>
       </div>
-      <QrCode value={engine.inviteUrl()} className="w-full max-w-[200px] flex-[0_0_200px] max-sm:mx-auto" />
-    </section>
+      <CodeTiles key={state.roomCode} code={state.roomCode} size={mobile ? "md" : "lg"} />
+      <div className="flex flex-wrap gap-2">
+        <CopyInviteButton engine={engine} disabled={!state.roomCode} mobile={mobile} />
+        <Button variant="secondary" onClick={() => engine.newCode()} disabled={state.status !== "waiting"}>
+          <RefreshCwIcon /> New code
+        </Button>
+        {mobile && (
+          <Button variant="secondary" onClick={() => setShowQr((v) => !v)} aria-expanded={showQr}>
+            <QrCodeIcon /> {showQr ? "Hide QR" : "Show QR"}
+          </Button>
+        )}
+      </div>
+      {mobile && showQr && <QrCode value={engine.inviteUrl()} className="mx-auto w-full max-w-[200px]" />}
+    </div>
   )
   const join = (
-    <section aria-labelledby="join-title" className="flex flex-col gap-4 rounded-3xl border p-5 md:p-8">
-      <div>
-        <h2 id="join-title" className="text-lg font-semibold tracking-tight">Have a code from another device?</h2>
-        <p className="text-sm text-muted-foreground">Enter it here, or scan its QR.</p>
-      </div>
-      <div className="flex max-w-xl flex-col gap-3">
-        <JoinForm onJoin={(c) => engine.join(c)} error={state.joinError?.reason} onEdit={() => engine.clearJoinError()} busy={joining} />
-        <Button variant={mobile ? "default" : "outline"} size={mobile ? "lg" : "default"} onClick={onScan} className="w-full sm:w-fit">
-          <ScanLineIcon /> Scan a QR code
+    <div className="flex min-w-0 flex-col gap-3">
+      <h2 className="text-base font-semibold tracking-tight md:text-lg">Have a code from another device?</h2>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+        <div className="min-w-0 flex-1 sm:max-w-sm">
+          <JoinForm bare onJoin={(c) => engine.join(c)} error={state.joinError?.reason} onEdit={() => engine.clearJoinError()} busy={joining} />
+        </div>
+        <Button variant={mobile ? "default" : "outline"} size="lg" onClick={onScan} className="h-12">
+          <ScanLineIcon /> Scan QR
         </Button>
       </div>
-    </section>
+    </div>
   )
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight md:text-[28px]">Connect a device</h1>
-        <p className="mt-1 text-muted-foreground">Open ShareHat on the other device. No app needed.</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Connect a device</h1>
+        <p className="text-sm text-muted-foreground">Open ShareHat on the other device. No app needed.</p>
       </div>
-      {mobile ? (
-        <>
-          {join}
-          {share}
-        </>
-      ) : (
-        <>
-          {share}
-          {join}
-        </>
-      )}
+      <section aria-label="Pair a device" className="flex flex-wrap items-center gap-x-10 gap-y-5 rounded-3xl border p-5 md:p-7">
+        <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
+          {mobile ? join : share}
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            or
+            <span className="h-px flex-1 bg-border" />
+          </div>
+          {mobile ? share : join}
+        </div>
+        {!mobile && <QrCode value={engine.inviteUrl()} className="w-full max-w-[200px] flex-[0_0_200px] max-md:mx-auto" />}
+      </section>
       <p className="text-center text-xs text-muted-foreground">Encrypted in transit · Nothing stored · Room closes in 30 minutes</p>
     </div>
   )
