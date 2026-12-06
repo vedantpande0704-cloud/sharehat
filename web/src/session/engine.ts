@@ -1,3 +1,4 @@
+import { track } from "@/lib/track"
 import { io, type Socket } from "socket.io-client"
 import { myProfile, profileFromString, sanitizeProfile, type Profile } from "@/lib/identity"
 import { describeThisDevice } from "@/lib/device"
@@ -650,6 +651,7 @@ export class ShareHatSession {
 
   // ── My devices ──────────────────────────────────────────────────────────
   rememberPeer() {
+    track("remember-device")
     const o = this.state.pairOffer
     const p = this.state.peerProfile
     if (!o || !p) return
@@ -725,12 +727,14 @@ export class ShareHatSession {
     const item: TextItem = { kind: "text", id: uid(), dir: "out", text: otp ? otpDigits(text) : text, ts: Date.now(), state: open ? "delivered" : "queued", otp: otp || undefined }
     this.push(item)
     if (open) this.send({ type: "text", id: item.id, text: item.text, otp: otp || undefined })
+    track(otp ? "otp" : "first-text", otp ? undefined : { once: true })
   }
 
   /** Returns an error message for the UI, or null when accepted. */
   sendFile(file: File): string | null {
     if (file.size > MAX_FILE_SIZE) return `${file.name} is ${formatBytes(file.size)}. The limit is 2 GB per file.`
     if (this.state.status !== "connected") return "Files send once a device is connected. Text you type is queued."
+    track("first-file", { once: true })
     if (this.state.group) return this.gSendFile(file)
     const t: OutgoingTransfer = { id: uid(), file, offset: 0, cancelled: false }
     this.push({
@@ -757,6 +761,7 @@ export class ShareHatSession {
     if (!q || opts.length < 2) return "Add a question and at least two options."
     if (!this.isOpen()) return "Polls send once a device is connected."
     const id = uid()
+    track("poll")
     this.push({ kind: "poll", id, dir: "out", ts: Date.now(), question: q, options: opts, votes: {} })
     this.send({ type: "poll", id, question: q, options: opts })
     return null
@@ -771,6 +776,7 @@ export class ShareHatSession {
     else votes.me = next
     this.updateItem<PollItem>(id, { votes })
     this.send({ type: "vote", id, choice: next })
+    track("vote")
   }
   private pollIn(msg: Record<string, any>, from?: string, fromProfile?: Profile) {
     if (msg.type === "poll") {
@@ -794,6 +800,7 @@ export class ShareHatSession {
   react(id: string, emoji: string) {
     const it = this.state.items.find((i) => i.id === id)
     if (!it || (it.kind !== "text" && it.kind !== "file")) return
+    track("reaction")
     const next = it.myReaction === emoji ? undefined : emoji
     this.updateItem<TextItem | FileItem>(id, { myReaction: next })
     // The other side knows this item by the sender's id: ours for our items, theirs for incoming.
@@ -803,6 +810,7 @@ export class ShareHatSession {
   /** Shake the other person's screen (at most once every 4 s). */
   nudge(): boolean {
     if (!this.isOpen() || Date.now() - this.lastNudge < 4000) return false
+    track("nudge")
     this.lastNudge = Date.now()
     this.send({ type: "nudge" })
     this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "info", text: `You nudged ${this.state.group ? "everyone" : this.state.peerProfile?.name ?? "them"}` })
@@ -813,6 +821,7 @@ export class ShareHatSession {
   sendSecret(raw: string, ttl: 30 | 60): string | null {
     const text = raw.trim()
     if (!text) return null
+    track("secret")
     if (!this.isOpen()) return "Secrets send only while connected, so they’re never stored."
     const id = uid()
     this.push({ kind: "secret", id, dir: "out", ts: Date.now(), ttl, state: "sealed" })
@@ -1131,6 +1140,7 @@ export class ShareHatSession {
         if (r.type === "local-candidate" && r.id === local && r.candidateType === "relay") relay = true
       })
       this.set({ route: relay ? "relay" : "direct" })
+      track(relay ? "route-relay" : "route-direct")
     } catch {
       this.set({ route: "direct" })
     }
@@ -1235,6 +1245,7 @@ export class ShareHatSession {
         }
         this.pumpQueue()
       } else if (msg.type === "file-resume") {
+        track("resume")
         const t = this.partials.get(String(msg.transferId))
         if (t && Number(msg.offset) === t.received) {
           this.partials.delete(t.id)
@@ -1732,6 +1743,7 @@ export class ShareHatSession {
     if (this.destroyed || this.state.status === "connected") return
     this.clearWatchdog()
     this.set({ status: "failed" })
+    track("connect-failed")
   }
 
   private teardownPeer(keepItems = false) {

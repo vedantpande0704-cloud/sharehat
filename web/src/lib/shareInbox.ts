@@ -1,3 +1,4 @@
+import { track } from "@/lib/track"
 /** Files and text handed to ShareHat from the phone's Share menu (stored by /sw.js). */
 export async function takeSharedItems(): Promise<{ files: File[]; text: string } | null> {
   if (typeof indexedDB === "undefined") return null
@@ -18,6 +19,8 @@ export async function takeSharedItems(): Promise<{ files: File[]; text: string }
     }
   })
 }
+
+if (typeof window !== "undefined") window.addEventListener("appinstalled", () => track("install"))
 
 export function registerServiceWorker() {
   if (!("serviceWorker" in navigator) || location.protocol === "chrome-extension:") return

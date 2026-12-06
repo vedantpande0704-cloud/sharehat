@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react"
 import { ArrowUpIcon, BarChart3Icon, EyeIcon, EyeOffIcon, FileIcon, FolderIcon, KeyRoundIcon, MicIcon, PaperclipIcon, PencilLineIcon, ShieldCheckIcon, XIcon } from "lucide-react"
 import { DoodleDialog, PollDialog, RecordBar, useVoiceRecorder } from "./Extras"
 import { readDroppedFolders, zipFolder } from "@/lib/zip"
+import { track } from "@/lib/track"
 import { FileTypeIcon } from "./FileTypeIcon"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -28,7 +29,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
     const err = engine.state.status === "connected" ? engine.sendFile(f) : engine.addDrafts([f])
     if (err) toast(err)
   }
-  const voice = useVoiceRecorder(sendNow)
+  const voice = useVoiceRecorder((f) => (track("voice-note"), sendNow(f)))
   const formRef = useRef<HTMLFormElement>(null)
   useEffect(() => {
     if (!menu) return
@@ -48,6 +49,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
     const name = files[0].path.split("/")[0] || "Folder"
     const t = toast.loading(`Zipping ${name}…`)
     try {
+      track("folder")
       const zip = await zipFolder(files, name)
       const err = engine.addDrafts([zip])
       toast.dismiss(t)
@@ -354,7 +356,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
         </AnimatePresence>
       </div>
       )}
-      <DoodleDialog open={doodle} onOpenChange={setDoodle} onSend={sendNow} />
+      <DoodleDialog open={doodle} onOpenChange={setDoodle} onSend={(f) => (track("doodle"), sendNow(f))} />
       <PollDialog open={poll} onOpenChange={setPoll} engine={engine} />
     </form>
   )

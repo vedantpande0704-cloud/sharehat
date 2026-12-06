@@ -250,7 +250,7 @@
         },
         {
           "t": "li",
-          "x": "How many rooms were created, devices connected, groups made and joined, and one-tap reconnects happened that day"
+          "x": "How many times each step or feature was used that day: rooms created, join attempts and why any failed, devices connected and whether directly or through a relay, first message or file sent, and features such as voice notes, polls, secrets, reactions, dark mode or Hindi"
         },
         {
           "t": "p",

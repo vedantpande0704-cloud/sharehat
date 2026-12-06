@@ -24,6 +24,7 @@ import { myProfile } from "@/lib/identity"
 import { askNotifications, useAttention } from "@/lib/attention"
 import { takeSharedItems } from "@/lib/shareInbox"
 import { saveAllAsZip } from "@/lib/zip"
+import { track } from "@/lib/track"
 import { toast } from "sonner"
 import { Shape } from "@/components/sharehat/Shapes"
 import { Switch } from "@/components/ui/switch"
@@ -73,7 +74,7 @@ function LangToggle({ className }: { className?: string }) {
 export default function AppPage() {
   const lang = useSyncExternalStore(subscribeLang, getLang, () => "en" as const)
   useEffect(() => {
-    if (lang === "hi") startTranslating()
+    if (lang === "hi") (startTranslating(), track("hindi", { once: true }))
     else stopTranslating()
   }, [lang])
   useEffect(() => () => stopTranslating(), [])
@@ -96,6 +97,7 @@ export default function AppPage() {
     const apply = () => {
       const dark = state.prefs.theme === "dark" || (state.prefs.theme === "system" && mq.matches)
       document.documentElement.classList.toggle("theme-dark", dark)
+      if (dark && engine.state.prefs.theme === "dark") track("dark-mode", { once: true })
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0E0E10" : "#E4E6E8")
     }
     apply()
@@ -115,6 +117,7 @@ export default function AppPage() {
     setParams({}, { replace: true })
     void takeSharedItems().then((got) => {
       if (!got) return
+      track("share-in")
       if (got.files.length) engine.addDrafts(got.files)
       if (got.text) engine.setPrefill(got.text)
       const n = got.files.length
@@ -364,7 +367,7 @@ function Content(props: {
         </div>
         <div className="flex items-center gap-2">
         {filter === "files" && savable.length >= 2 && (
-          <Button variant="secondary" className="pointer-coarse:h-11" onClick={() => void saveAllAsZip(savable, `ShareHat-files-${savable.length}.zip`).then(() => savable.forEach((f) => f.dir === "in" && engine.markSaved(f.id)))}>
+          <Button variant="secondary" className="pointer-coarse:h-11" onClick={() => (track("zip-all"), void saveAllAsZip(savable, `ShareHat-files-${savable.length}.zip`).then(() => savable.forEach((f) => f.dir === "in" && engine.markSaved(f.id))))}>
             <DownloadIcon /> Save all · {savable.length}
           </Button>
         )}

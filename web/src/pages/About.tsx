@@ -12,6 +12,7 @@ import { FileTypeIcon } from "@/components/sharehat/FileTypeIcon"
 import { shapePath, type ShapeName } from "@/components/sharehat/Shapes"
 import type { Animal, Profile } from "@/lib/identity"
 import { cn } from "@/lib/utils"
+import { track } from "@/lib/track"
 import { COMPARE, DEFINITION, FACTS, FAQ, SEO, STEPS, USE_CASES } from "./about/content"
 
 if (typeof window !== "undefined") gsap.registerPlugin(useGSAP, ScrollTrigger, MotionPathPlugin)
@@ -221,7 +222,7 @@ export default function About() {
             <a href="#features" className="hidden text-muted-foreground hover:text-foreground md:inline">Features</a>
             <a href="#faq" className="hidden text-muted-foreground hover:text-foreground md:inline">FAQ</a>
             <Button asChild>
-              <Link to="/">Open ShareHat</Link>
+              <Link to="/" onClick={() => track("landing-cta")}>Open ShareHat</Link>
             </Button>
           </nav>
         </div>
@@ -254,7 +255,7 @@ export default function About() {
             </p>
             <div data-hero-cta className="mt-8 flex flex-wrap justify-center gap-3 lg:justify-start">
               <Button asChild size="lg" className="h-13 px-7 text-base">
-                <Link to="/">
+                <Link to="/" onClick={() => track("landing-cta")}>
                   Start sharing, it’s free <ArrowRightIcon />
                 </Link>
               </Button>
@@ -638,7 +639,7 @@ export default function About() {
               <h2 className="mx-auto max-w-2xl text-4xl leading-[1.02] font-semibold tracking-tight text-balance md:text-6xl">Your phone and laptop, finally on speaking terms.</h2>
               <p className="mx-auto mt-4 max-w-md text-white/70">Open it on both devices and send something. Takes about ten seconds.</p>
               <Button asChild size="lg" variant="white" className="mt-8 h-13 px-8 text-base">
-                <Link to="/">
+                <Link to="/" onClick={() => track("landing-cta")}>
                   Start sharing, it’s free <ArrowRightIcon />
                 </Link>
               </Button>

@@ -138,6 +138,16 @@ class RateLimiter {
 
 const createRoomLimiter = new RateLimiter(60 * 1000, 20); // max 20 rooms per minute per IP
 const joinRoomLimiter   = new RateLimiter(10 * 1000, 15); // max 15 joins per 10s per IP
+
+// Anonymous step counts from the app (see web/src/lib/track.ts): a name from a fixed list, nothing else.
+const STEP_EVENTS = new Set(['connect-failed','route-direct','route-relay','first-text','first-file','otp','secret','voice-note','doodle','poll','vote','reaction','nudge','folder','resume','remember-device','install','share-in','hindi','dark-mode','zip-all','landing-cta']);
+const stepLimiter = new RateLimiter(60 * 1000, 120);
+app.post('/api/e', express.json({ limit: '200b', type: () => true }), (req, res) => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const e = req.body && req.body.e;
+  if (typeof e === 'string' && STEP_EVENTS.has(e) && stepLimiter.isAllowed(ip)) stats.event(e);
+  res.status(204).end();
+});
 const iceConfigLimiter  = new RateLimiter(60 * 1000, 30); // max 30 config requests per min per IP
 const signalingLimiter  = new RateLimiter(10 * 1000, 50); // max 50 signaling messages per 10s per socket
 
@@ -317,7 +327,8 @@ io.on('connection', (socket) => {
 
   // ── Join Room ──────────────────────────────────────────────────────────────
   socket.on('join-room', (rawCode) => {
-    const fail = (reason, code = '') => socket.emit('join-error', { code, reason });
+    const fail = (reason, code = '') => (stats.event(`join-fail-${reason}`), socket.emit('join-error', { code, reason }));
+    stats.event('join-attempt');
     if (!rawCode || typeof rawCode !== 'string') return fail('invalid');
 
     const code = rawCode.trim().toUpperCase().substring(0, ROOM_CODE_MAX);
