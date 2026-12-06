@@ -262,6 +262,8 @@ const D: Record<string, string> = {
   Edit: "बदलें",
   "Send anyway": "फिर भी भेजें",
   "This poll breaks ShareHat’s guidelines. Please edit it.": "यह पोल ShareHat के नियमों के ख़िलाफ़ है। कृपया इसे बदलें।",
+  Rename: "नाम बदलें",
+  "Save name": "नाम सेव करें",
   // Conversation
   "New voice note": "नया वॉइस नोट",
   "New secret. Reveal it when no one is around.": "नया सीक्रेट। जब आसपास कोई न हो तब खोलें।",
@@ -438,6 +440,8 @@ const R: Rule[] = [
   [/^Share this code with up to (\d+) more (person|people)\.$/, (m) => `यह कोड ${m[1]} और लोगों के साथ शेयर करें।`],
   [/^You haven’t saved (this file|these files) yet\. (?:It’s|They’re) only in this tab and will be gone when you start a new session\.$/, (m) => `आपने ${m[1] === "this file" ? "यह फ़ाइल" : "ये फ़ाइलें"} अभी सेव नहीं की। ये सिर्फ़ इस टैब में हैं और नया सेशन शुरू करते ही मिट जाएँगी।`],
   [/^Notifications (alt\+\w)$/, (m) => `नोटिफ़िकेशन ${m[1]}`],
+  [/^Rename (.+)$/, (m) => `${m[1]} का नाम बदलें`],
+  [/^Name for (.+)$/, (m) => `${m[1]} का नाम`],
   [/^(\d+) left$/, (m) => `${m[1]} बाकी`],
 ]
 

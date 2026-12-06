@@ -2,7 +2,7 @@ import { track } from "@/lib/track"
 import { io, type Socket } from "socket.io-client"
 import { myProfile, profileFromString, sanitizeProfile, type Profile } from "@/lib/identity"
 import { describeThisDevice } from "@/lib/device"
-import { deviceId, loadDevices, mySide, pairIdFor, saveDevices, type KnownDevice } from "@/lib/devices"
+import { deviceId, deviceTitle, loadDevices, mySide, pairIdFor, saveDevices, type KnownDevice } from "@/lib/devices"
 
 /*
  * ShareHat session engine.
@@ -370,9 +370,9 @@ export class ShareHatSession {
       if (!d) return
       // Only jump in when we're idle; otherwise just let them know.
       if (this.state.status === "waiting" && !this.state.group && !this.state.everConnected) {
-        this.set({ invitedBy: d.name })
+        this.set({ invitedBy: deviceTitle(d) })
         this.join(code)
-      } else this.set({ invitedBy: d.name })
+      } else this.set({ invitedBy: deviceTitle(d) })
       setTimeout(() => this.set({ invitedBy: null }), 6000)
     })
     socket.on("connect_error", () => {
@@ -661,6 +661,13 @@ export class ShareHatSession {
   dismissPairOffer() {
     this.set({ pairOffer: null })
   }
+  /** Give a remembered device your own name; an empty name goes back to its fun name. */
+  renameDevice(pairId: string, label: string) {
+    const clean = label.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 30)
+    const list = this.state.devices.map((d) => (d.pairId === pairId ? { ...d, label: clean || undefined } : d))
+    saveDevices(list.map(({ online: _o, ...k }) => k))
+    this.set({ devices: list })
+  }
   forgetDevice(pairId: string) {
     const list = this.state.devices.filter((d) => d.pairId !== pairId)
     saveDevices(list)
@@ -674,8 +681,9 @@ export class ShareHatSession {
   }
   private saveDevice(d: KnownDevice) {
     const rest = this.state.devices.filter((x) => x.pairId !== d.pairId)
-    const online = this.state.devices.find((x) => x.pairId === d.pairId)?.online ?? true
-    const list = [{ ...d, online }, ...rest]
+    const prev = this.state.devices.find((x) => x.pairId === d.pairId)
+    const online = prev?.online ?? true
+    const list = [{ ...d, label: d.label ?? prev?.label, online }, ...rest]
     saveDevices(list.map(({ online: _o, ...k }) => k))
     this.set({ devices: list })
     void this.announceDevices()

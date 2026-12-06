@@ -8,7 +8,12 @@ export interface KnownDevice {
   bg: string
   device: string
   savedAt: number
+  /** Your own name for it ("My laptop", "Mom's phone"). Kept only on this device. */
+  label?: string
 }
+
+/** What to call a remembered device: your name for it, or its fun name. */
+export const deviceTitle = (d: Pick<KnownDevice, "name" | "label">) => d.label?.trim() || d.name
 
 const ID_KEY = "sharehat.deviceId"
 const LIST_KEY = "sharehat.devices"
