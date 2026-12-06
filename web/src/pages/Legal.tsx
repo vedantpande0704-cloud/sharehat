@@ -4,8 +4,8 @@ import { SiteLayout } from "@/components/sharehat/SiteLayout"
 type Section = { title: string; blocks: { t: "p" | "li"; x: string }[] }
 
 const meta = {
-  privacy: { title: "Privacy Policy", intro: "What ShareHat processes to connect your devices, and what it never sees." },
-  terms: { title: "Terms of Service", intro: "The rules for using ShareHat." },
+  privacy: { updated: "Last updated 6 December 2026", title: "Privacy Policy", intro: "What ShareHat processes to connect your devices, and what it never sees." },
+  terms: { updated: "Last updated 15 August 2026 · Effective 15 September 2026", title: "Terms of Service", intro: "The rules for using ShareHat." },
 }
 
 export default function Legal({ doc }: { doc: "privacy" | "terms" }) {
@@ -15,7 +15,7 @@ export default function Legal({ doc }: { doc: "privacy" | "terms" }) {
     <SiteLayout title={m.title}>
       <div className="mx-auto max-w-[1200px] px-5 pb-20 md:px-8">
         <article className="mx-auto max-w-[760px] rounded-[28px] bg-white px-6 py-10 md:px-14 md:py-14">
-          <p className="text-sm text-muted-foreground">Last updated 15 August 2026 · Effective 15 September 2026</p>
+          <p className="text-sm text-muted-foreground">{m.updated}</p>
           <h1 className="mt-2 text-[34px] font-semibold tracking-tight md:text-[40px]">{m.title}</h1>
           <p className="mt-3 text-lg text-muted-foreground">{m.intro}</p>
           <nav aria-label="Sections" className="mt-8 rounded-2xl bg-muted p-5">
