@@ -61,22 +61,19 @@ export function nudgeSentSound() {
   boop(c, c.currentTime + 0.01, 620, 520, 0.09, 0.08)
 }
 
-let iosSwitch: HTMLLabelElement | null = null
+/** iPhone (iOS 18+): clicking a label tied to a native switch plays the system haptic. Must run synchronously inside a tap. */
 function iosHaptic() {
   try {
-    if (!iosSwitch) {
-      const label = document.createElement("label")
-      label.setAttribute("aria-hidden", "true")
-      label.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0"
-      const input = document.createElement("input")
-      input.type = "checkbox"
-      input.setAttribute("switch", "")
-      input.tabIndex = -1
-      label.appendChild(input)
-      document.body.appendChild(label)
-      iosSwitch = label
-    }
-    iosSwitch.click()
+    const label = document.createElement("label")
+    label.ariaHidden = "true"
+    label.style.display = "none"
+    const input = document.createElement("input")
+    input.type = "checkbox"
+    input.setAttribute("switch", "")
+    label.appendChild(input)
+    document.head.appendChild(label)
+    label.click()
+    document.head.removeChild(label)
   } catch {
     /* no haptics */
   }
@@ -84,14 +81,15 @@ function iosHaptic() {
 
 const coarse = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
 
-/** Vibrate on Android; on iPhone fall back to the system haptic (one tick per pulse). */
+/** Vibrate on Android; on iPhone play the system haptic (first tick now, the rest only if Safari allows). */
 export function haptic(pattern: number | number[]) {
   if (!coarse()) return
-  if ("vibrate" in navigator && navigator.vibrate(pattern)) return
-  const pulses = Array.isArray(pattern) ? pattern.filter((_, i) => i % 2 === 0) : [pattern]
+  if (typeof navigator.vibrate === "function" && navigator.vibrate(pattern)) return
+  const steps = Array.isArray(pattern) ? pattern : [pattern]
+  iosHaptic() // synchronous: Safari only allows it inside the tap
   let at = 0
-  pulses.forEach((ms, i) => {
+  for (let i = 2; i < steps.length; i += 2) {
+    at += steps[i - 2] + steps[i - 1]
     setTimeout(iosHaptic, at)
-    at += ms + (Array.isArray(pattern) ? pattern[i * 2 + 1] ?? 0 : 0)
-  })
+  }
 }
