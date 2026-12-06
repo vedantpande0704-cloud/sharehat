@@ -5,7 +5,7 @@
 const ALLOWED = new Set([
   "connect-failed", "route-direct", "route-relay", "first-text", "first-file", "otp", "secret",
   "voice-note", "doodle", "poll", "vote", "reaction", "nudge", "folder", "resume", "remember-device",
-  "install", "share-in", "hindi", "dark-mode", "zip-all", "landing-cta",
+  "install", "share-in", "hindi", "dark-mode", "zip-all", "landing-cta", "msg-blocked", "msg-warned",
 ])
 const once = new Set<string>()
 

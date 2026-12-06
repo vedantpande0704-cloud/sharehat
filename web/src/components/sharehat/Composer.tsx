@@ -4,6 +4,7 @@ import { ArrowUpIcon, BarChart3Icon, EyeIcon, EyeOffIcon, FileIcon, FolderIcon, 
 import { DoodleDialog, PollDialog, RecordBar, useVoiceRecorder } from "./Extras"
 import { readDroppedFolders, zipFolder } from "@/lib/zip"
 import { track } from "@/lib/track"
+import { checkMessage, type Verdict } from "@/lib/moderation"
 import { FileTypeIcon } from "./FileTypeIcon"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -63,6 +64,9 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
   const id = useId()
   // Clue only: if the message is just a 4–8 digit code, offer to send it as an OTP. The sender decides.
   const looksOtp = !secret && drafts.length === 0 && isOtp(text)
+  // Guidelines check on this device before sending (the server never sees messages). Cleared as soon as they edit.
+  const [held, setHeld] = useState<Verdict | null>(null)
+  useEffect(() => setHeld(null), [text, secret])
   // Text from the Share menu lands in the box once.
   useEffect(() => {
     if (!prefill) return
@@ -84,8 +88,16 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
     if (err) toast(err)
     area.current?.focus()
   }
-  const send = (asOtp = false) => {
+  const send = (asOtp = false, anyway = false) => {
     if (!has) return
+    if (!secret && text.trim()) {
+      const v = checkMessage(text).verdict
+      if (v === "block" || (v === "warn" && !anyway)) {
+        setHeld(v)
+        track(v === "block" ? "msg-blocked" : "msg-warned")
+        return
+      }
+    }
     if (secret) {
       const err = engine.sendSecret(secretText, ttl)
       if (err) return void toast(err)
@@ -128,7 +140,27 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
         )}
       </AnimatePresence>
       <AnimatePresence initial={false}>
-        {looksOtp && (
+        {held && (
+          <motion.div key="held" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden" role="alert">
+            <div className={cn("mx-1 mt-1 flex flex-wrap items-center gap-2 rounded-2xl px-3 py-2.5 text-sm", held === "block" ? "bg-rose text-rose-foreground" : "bg-peach text-peach-foreground")}>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{held === "block" ? "This message breaks ShareHat’s guidelines" : "This might come across as offensive"}</span>
+                <span className="block text-xs opacity-80">{held === "block" ? "Explicit or abusive messages can’t be sent. Please edit it." : "Edit it, or send it anyway."}</span>
+              </span>
+              {held === "warn" && (
+                <span className="flex gap-1.5">
+                  <Button type="button" size="sm" variant="white" className="h-8 px-3 text-xs pointer-coarse:h-10" onClick={() => (setHeld(null), area.current?.focus())}>
+                    Edit
+                  </Button>
+                  <Button type="button" size="sm" className="h-8 px-3 text-xs pointer-coarse:h-10" onClick={() => send(false, true)}>
+                    Send anyway
+                  </Button>
+                </span>
+              )}
+            </div>
+          </motion.div>
+        )}
+        {looksOtp && !held && (
           <motion.div key="otp" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden" role="status">
             <div className="flex flex-wrap items-center gap-2 px-2 pt-1.5">
               <span className="flex items-center gap-1.5 text-xs font-medium">

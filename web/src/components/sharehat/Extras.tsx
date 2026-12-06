@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { FileItem, Member, PollItem, ShareHatSession } from "@/session/engine"
 import { cn } from "@/lib/utils"
+import { checkMessage } from "@/lib/moderation"
 
 const pop = { type: "spring", stiffness: 520, damping: 30, mass: 0.7 } as const
 const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -333,6 +334,7 @@ export function PollDialog({ open, onOpenChange, engine }: { open: boolean; onOp
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     e.stopPropagation() // the dialog is portalled out of the composer form, but React events still bubble to it
+    if ([q, ...opts].some((t) => checkMessage(t).verdict === "block")) return void toast("This poll breaks ShareHat’s guidelines. Please edit it.")
     const err = engine.sendPoll(q, opts)
     if (err) return void toast(err)
     setQ("")

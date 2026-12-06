@@ -255,6 +255,13 @@ const D: Record<string, string> = {
   "Hold on a bit longer to record": "थोड़ी देर और रिकॉर्ड करें",
   "Ready to send": "भेजने के लिए तैयार",
   "Connect a device, then tap Send.": "डिवाइस कनेक्ट करें, फिर ‘भेजें’ दबाएँ।",
+  "This message breaks ShareHat’s guidelines": "यह मैसेज ShareHat के नियमों के ख़िलाफ़ है",
+  "Explicit or abusive messages can’t be sent. Please edit it.": "अश्लील या गाली वाले मैसेज नहीं भेजे जा सकते। कृपया इसे बदलें।",
+  "This might come across as offensive": "यह किसी को बुरा लग सकता है",
+  "Edit it, or send it anyway.": "इसे बदलें, या फिर भी भेजें।",
+  Edit: "बदलें",
+  "Send anyway": "फिर भी भेजें",
+  "This poll breaks ShareHat’s guidelines. Please edit it.": "यह पोल ShareHat के नियमों के ख़िलाफ़ है। कृपया इसे बदलें।",
   // Conversation
   "New voice note": "नया वॉइस नोट",
   "New secret. Reveal it when no one is around.": "नया सीक्रेट। जब आसपास कोई न हो तब खोलें।",
