@@ -229,6 +229,6 @@ html.theme-dark .ring-white { --tw-ring-color: var(--card); }
 html.theme-dark .bg-\[\#111\] { background-color: #2c2c33; }
 html.theme-dark .text-\[\#111\] { color: var(--foreground); }
 html.theme-dark .border-background { border-color: var(--background); }
-html.theme-dark .logo-mark path:first-child { fill: #f2f2f4; }
-html.theme-dark .logo-mark path:nth-child(2) { stroke: #111; }
-html.theme-dark .logo-mark circle:first-of-type { fill: #111; }
+.logo-mark-dark { display: none; }
+html.theme-dark .logo-mark-light { display: none; }
+html.theme-dark .logo-mark-dark { display: block; }
