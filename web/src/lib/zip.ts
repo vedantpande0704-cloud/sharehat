@@ -1,7 +1,8 @@
-import { zip, type Zippable } from "fflate"
+import type { Zippable } from "fflate"
 
 /** Bundle files into one ZIP (stored, not compressed: photos and videos don't shrink anyway). */
-export function makeZip(entries: { path: string; data: Uint8Array }[]): Promise<Blob> {
+export async function makeZip(entries: { path: string; data: Uint8Array }[]): Promise<Blob> {
+  const { zip } = await import("fflate") // loaded only when someone zips
   const tree: Zippable = {}
   const used = new Set<string>()
   for (const e of entries) {

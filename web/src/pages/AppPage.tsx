@@ -16,6 +16,7 @@ import {
   RefreshCwIcon,
   ShieldIcon,
   LanguagesIcon,
+  XIcon,
   type LucideIcon,
 } from "lucide-react"
 import { AnimatePresence, animate, motion } from "motion/react"
@@ -416,19 +417,18 @@ function Content(props: {
       {state.everConnected && !connected && <ReconnectBar state={state} engine={engine} />}
       <AnimatePresence>
         {connected && !group && state.pairOffer && state.peerProfile && (
-          <motion.div key="remember" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="flex shrink-0 flex-wrap items-center gap-3 rounded-2xl bg-mint px-4 py-3 text-mint-foreground">
-            <Avatar profile={state.peerProfile} size={32} />
-            <p className="min-w-0 flex-1 text-sm">
-              <strong className="font-semibold">{`Remember ${state.peerProfile.name}?`}</strong> Next time, connect with one tap, no code.
+          <motion.div key="remember" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} className="flex shrink-0 items-center gap-2.5 rounded-full bg-mint py-1.5 pr-1.5 pl-2 text-mint-foreground">
+            <Avatar profile={state.peerProfile} size={28} />
+            <p className="min-w-0 flex-1 truncate text-[13px] sm:text-sm" title="Next time, connect with one tap, no code.">
+              <strong className="font-semibold">{`Remember ${state.peerProfile.name}?`}</strong>
+              <span className="max-sm:hidden"> Next time, connect with one tap, no code.</span>
             </p>
-            <div className="flex gap-2">
-              <Button size="sm" className="h-9 pointer-coarse:h-11" onClick={() => engine.rememberPeer()}>
-                Remember
-              </Button>
-              <Button size="sm" variant="white" className="h-9 text-foreground pointer-coarse:h-11" onClick={() => engine.dismissPairOffer()}>
-                Not now
-              </Button>
-            </div>
+            <Button size="sm" className="h-8 shrink-0 rounded-full pointer-coarse:h-10" onClick={() => engine.rememberPeer()}>
+              Remember
+            </Button>
+            <Button size="icon-sm" variant="ghost" className="shrink-0 rounded-full text-mint-foreground hover:bg-white/50 pointer-coarse:size-10" onClick={() => engine.dismissPairOffer()} aria-label="Not now">
+              <XIcon />
+            </Button>
           </motion.div>
         )}
       </AnimatePresence>

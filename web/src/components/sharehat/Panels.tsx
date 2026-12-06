@@ -109,7 +109,7 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
         <div className="min-w-0 flex-1 sm:max-w-sm">
           <JoinForm bare onJoin={(c) => engine.join(c)} error={state.joinError?.reason} onEdit={() => engine.clearJoinError()} busy={joining} />
         </div>
-        <Button variant={mobile ? "default" : "outline"} size="lg" onClick={onScan} className="h-12">
+        <Button variant="outline" size="lg" onClick={onScan} className="h-12">
           <ScanLineIcon /> Scan QR
         </Button>
       </div>
@@ -128,13 +128,13 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
             share
           ) : (
             <>
-              {mobile ? join : share}
+              {share}
               <div className="flex items-center gap-3 text-xs text-muted-foreground">
                 <span className="h-px flex-1 bg-border" />
                 or
                 <span className="h-px flex-1 bg-border" />
               </div>
-              {mobile ? share : join}
+              {join}
             </>
           )}
         </div>

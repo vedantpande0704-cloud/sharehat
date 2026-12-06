@@ -1,4 +1,5 @@
 import { track } from "@/lib/track"
+import { safeMime } from "@/lib/fileSafety"
 import { io, type Socket } from "socket.io-client"
 import { myProfile, profileFromString, sanitizeProfile, type Profile } from "@/lib/identity"
 import { describeThisDevice } from "@/lib/device"
@@ -1297,7 +1298,7 @@ export class ShareHatSession {
     const t = this.incoming
     if (!t) return
     this.incoming = null
-    const url = URL.createObjectURL(new Blob(t.chunks, { type: t.mime || "application/octet-stream" }))
+    const url = URL.createObjectURL(new Blob(t.chunks, { type: safeMime(t.mime) }))
     this.updateItem<FileItem>(t.id, { state: "done", bytes: t.size, url })
     const item = this.state.items.find((i) => i.id === t.id) as FileItem
     this.opts.onFileReceived?.(item)
@@ -1670,7 +1671,7 @@ export class ShareHatSession {
     const t = link.incoming
     if (!t) return
     link.incoming = null
-    const url = URL.createObjectURL(new Blob(t.chunks, { type: t.mime || "application/octet-stream" }))
+    const url = URL.createObjectURL(new Blob(t.chunks, { type: safeMime(t.mime) }))
     this.updateItem<FileItem>(t.id, { state: "done", bytes: t.size, url })
   }
 

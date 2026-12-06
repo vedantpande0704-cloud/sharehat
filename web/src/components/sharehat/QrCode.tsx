@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react"
-import QRCode from "qrcode"
 import { cn } from "@/lib/utils"
 
 export function QrCode({ value, className }: { value: string; className?: string }) {
@@ -7,7 +6,7 @@ export function QrCode({ value, className }: { value: string; className?: string
   useEffect(() => {
     let live = true
     if (!value) setSvg("")
-    else QRCode.toString(value, { type: "svg", margin: 0, errorCorrectionLevel: "M", color: { dark: "#111111", light: "#ffffff" } }).then((s) => live && setSvg(s))
+    else import("qrcode").then(({ default: QRCode }) => QRCode.toString(value, { type: "svg", margin: 0, errorCorrectionLevel: "M", color: { dark: "#111111", light: "#ffffff" } })).then((s) => live && setSvg(s))
     return () => {
       live = false
     }

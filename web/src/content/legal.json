@@ -297,11 +297,11 @@
       ]
     },
     {
-      "title": "13. Children’s Use",
+      "title": "13. Age",
       "blocks": [
         {
           "t": "p",
-          "x": "ShareHat is not specifically designed as a service for children."
+          "x": "You must be 18 or older to use ShareHat, or use it with the consent and supervision of a parent or legal guardian."
         },
         {
           "t": "p",
@@ -310,7 +310,20 @@
       ]
     },
     {
-      "title": "14. Changes to This Privacy Policy",
+      "title": "14. Your Rights in India",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "ShareHat processes only the limited technical data described above (such as IP addresses and connection information) and only to connect your devices and keep the service safe. We process it on the basis of your use of the service, under the Digital Personal Data Protection Act, 2023."
+        },
+        {
+          "t": "p",
+          "x": "Because ShareHat has no accounts and does not keep message or file contents, there is usually no personal data we can retrieve about you. You may still ask us about the data we process, ask for correction or erasure where it exists, or raise a grievance, by writing to the contact address below. We aim to acknowledge requests within 24 hours and resolve them within 15 days."
+        }
+      ]
+    },
+    {
+      "title": "15. Changes to This Privacy Policy",
       "blocks": [
         {
           "t": "p",
@@ -323,7 +336,7 @@
       ]
     },
     {
-      "title": "15. Contact",
+      "title": "16. Contact",
       "blocks": [
         {
           "t": "p",
@@ -426,6 +439,10 @@
         {
           "t": "p",
           "x": "Because transfers are intended to occur directly between connected devices, you are responsible for deciding what you send and whom you connect with."
+        },
+        {
+          "t": "p",
+          "x": "To keep ShareHat respectful, the app checks typed messages and poll text on the sender’s own device before they are sent. Messages with explicit sexual content, sexual messages aimed at someone, or strong abuse and slurs cannot be sent; milder language shows a warning. This check runs entirely in your browser: message text is never sent to our server for checking. Files, photos, voice notes and doodles are not checked."
         }
       ]
     },

@@ -5,7 +5,7 @@ type Section = { title: string; blocks: { t: "p" | "li"; x: string }[] }
 
 const meta = {
   privacy: { updated: "Last updated 6 December 2026", title: "Privacy Policy", intro: "What ShareHat processes to connect your devices, and what it never sees." },
-  terms: { updated: "Last updated 15 August 2026 · Effective 15 September 2026", title: "Terms of Service", intro: "The rules for using ShareHat." },
+  terms: { updated: "Last updated 6 December 2026", title: "Terms of Service", intro: "The rules for using ShareHat." },
 }
 
 export default function Legal({ doc }: { doc: "privacy" | "terms" }) {

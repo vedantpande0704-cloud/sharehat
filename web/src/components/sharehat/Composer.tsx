@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, lazy, Suspense } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { ArrowUpIcon, BarChart3Icon, EyeIcon, EyeOffIcon, FileIcon, FolderIcon, KeyRoundIcon, MicIcon, PaperclipIcon, PencilLineIcon, ShieldCheckIcon, XIcon } from "lucide-react"
-import { DoodleDialog, PollDialog, RecordBar, useVoiceRecorder } from "./Extras"
+import { RecordBar, useVoiceRecorder } from "./Extras"
+const DoodleDialog = lazy(() => import("./ExtrasDialogs").then((m) => ({ default: m.DoodleDialog })))
+const PollDialog = lazy(() => import("./ExtrasDialogs").then((m) => ({ default: m.PollDialog })))
 import { readDroppedFolders, zipFolder } from "@/lib/zip"
 import { track } from "@/lib/track"
 import { checkMessage, type Verdict } from "@/lib/moderation"
@@ -388,8 +390,10 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
         </AnimatePresence>
       </div>
       )}
-      <DoodleDialog open={doodle} onOpenChange={setDoodle} onSend={(f) => (track("doodle"), sendNow(f))} />
-      <PollDialog open={poll} onOpenChange={setPoll} engine={engine} />
+      <Suspense fallback={null}>
+        {doodle && <DoodleDialog open={doodle} onOpenChange={setDoodle} onSend={(f) => (track("doodle"), sendNow(f))} />}
+        {poll && <PollDialog open={poll} onOpenChange={setPoll} engine={engine} />}
+      </Suspense>
     </form>
   )
 }

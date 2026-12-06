@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
-import { ArrowDownIcon, CheckCheckIcon, CheckIcon, CopyIcon, DownloadIcon, RotateCcwIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, CheckCheckIcon, CheckIcon, CopyIcon, DownloadIcon, RotateCcwIcon, XIcon, TriangleAlertIcon } from "lucide-react"
 import { FileTypeIcon } from "./FileTypeIcon"
 import { PollCard, VoiceBubble, isVoiceNote } from "./Extras"
+import { isPreviewImage, isRiskyFile } from "@/lib/fileSafety"
 import { Avatar } from "./Avatar"
 import { Shape } from "./Shapes"
 import { REACTIONS, type Activity, type Member, type SecretItem } from "@/session/engine"
@@ -382,14 +383,16 @@ function FileCard({ item, engine, dense, extra }: { item: FileItem; engine: Shar
   }
 
   if (item.state === "done" && item.url && isVoiceNote(item)) return <VoiceBubble item={item} extra={extra} />
-  const isImage = item.mime.startsWith("image/") || fileKind(item.name, item.mime) === "image"
-  const showPreview = item.state === "done" && !!item.url && isImage && item.size < 40 * 1024 * 1024
+  const isImage = isPreviewImage(item.mime)
+  const [broken, setBroken] = useState(false)
+  const showPreview = item.state === "done" && !!item.url && isImage && !broken && item.size < 40 * 1024 * 1024
+  const risky = item.dir === "in" && isRiskyFile(item.name)
 
   return (
     <div className={cn("flex w-full max-w-[92%] flex-col gap-3 rounded-[20px] p-3 transition-colors duration-500 sm:w-[360px]", dense && "sm:w-full", tone, out ? "self-end rounded-br-md" : "self-start rounded-bl-md")}>
       {showPreview && (
         <motion.a initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={pop} href={item.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl bg-white/60" aria-label={`Open ${item.name}`}>
-          <img src={item.url} alt="" className="max-h-56 w-full object-cover" loading="lazy" />
+          <img src={item.url} alt="" className="max-h-56 w-full object-cover" loading="lazy" onError={() => setBroken(true)} />
         </motion.a>
       )}
       <div className="flex items-center gap-3">
@@ -420,6 +423,12 @@ function FileCard({ item, engine, dense, extra }: { item: FileItem; engine: Shar
         )}
       </div>
       {live && <span className="sr-only" role="progressbar" aria-label={`${item.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} />}
+      {risky && item.state === "done" && (
+        <span className="flex items-start gap-1.5 rounded-xl bg-white/60 px-2.5 py-2 text-xs text-foreground">
+          <TriangleAlertIcon className="mt-px size-3.5 shrink-0 text-rose-foreground" aria-hidden />
+          Apps, scripts and web pages can harm your device. Only open this if you trust who sent it.
+        </span>
+      )}
       {item.state === "done" && item.url && (
         <Button asChild variant="white" size="sm" className="w-fit text-xs text-foreground pointer-coarse:h-10 pointer-coarse:px-4" onClick={() => (engine.markSaved(item.id), buzz(10))}>
           <a href={item.url} download={item.name}>
@@ -749,7 +758,7 @@ function LinkCard({ url, out }: { url: URL; out: boolean }) {
 }
 
 const isImageItem = (i: TimelineItem): i is FileItem =>
-  i.kind === "file" && i.state === "done" && !!i.url && (i.mime.startsWith("image/") || fileKind(i.name, i.mime) === "image") && i.size < 40 * 1024 * 1024
+  i.kind === "file" && i.state === "done" && !!i.url && isPreviewImage(i.mime) && i.size < 40 * 1024 * 1024
 /** Two or more finished photos in a row from the same sender, within 2 minutes, form a gallery. */
 function galleryAt(list: TimelineItem[], i: number): FileItem[] | "skip" | null {
   const it = list[i]
@@ -764,6 +773,7 @@ function galleryAt(list: TimelineItem[], i: number): FileItem[] | "skip" | null 
 function Gallery({ items, engine, out }: { items: FileItem[]; engine: ShareHatSession; out: boolean }) {
   const [open, setOpen] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
+  const [broken, setBroken] = useState<Set<string>>(new Set())
   const show = items.slice(0, 4)
   const extra = items.length - show.length
   const saveAll = async () => {
@@ -787,7 +797,14 @@ function Gallery({ items, engine, out }: { items: FileItem[]; engine: ShareHatSe
             className={cn("relative overflow-hidden rounded-2xl bg-white/60 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40", show.length === 3 && i === 0 && "col-span-2")}
             aria-label={`Open ${it.name}`}
           >
-            <img src={it.url} alt="" className={cn("w-full object-cover transition-transform duration-300 hover:scale-105", show.length === 3 && i === 0 ? "aspect-[2/1]" : "aspect-square")} loading="lazy" />
+            {broken.has(it.id) ? (
+              <span className={cn("flex w-full flex-col items-center justify-center gap-1.5 p-2 text-xs text-foreground", show.length === 3 && i === 0 ? "aspect-[2/1]" : "aspect-square")}>
+                <FileTypeIcon name={it.name} mime={it.mime} size={36} />
+                <span translate="no" className="max-w-full truncate">{it.name}</span>
+              </span>
+            ) : (
+              <img src={it.url} alt="" onError={() => setBroken((b) => new Set(b).add(it.id))} className={cn("w-full object-cover transition-transform duration-300 hover:scale-105", show.length === 3 && i === 0 ? "aspect-[2/1]" : "aspect-square")} loading="lazy" />
+            )}
             {i === 3 && extra > 0 && <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-2xl font-semibold text-white">+{extra}</span>}
           </button>
         ))}

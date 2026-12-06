@@ -73,6 +73,9 @@ app.use((req, res, next) => {
   }
   next();
 });
+// Health check for Railway and uptime monitors: no data, just "the server answers".
+app.get('/healthz', (req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, uptime: Math.round(process.uptime()) }));
+
 // Anonymous page-view counts (page, campaign source, referring site); see stats.js.
 app.use((req, res, next) => {
   if (req.method === 'GET' && !path.extname(req.path) && !/^\/(api|socket\.io)\//.test(req.path)) stats.visit(req);
