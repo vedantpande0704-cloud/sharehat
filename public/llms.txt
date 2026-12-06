@@ -17,11 +17,11 @@
 - Extras: typing indicators, read receipts, copied/saved notices, random fruit-and-animal names
 
 ## Common questions
-- How to send a file from iPhone to Windows: open sharehat.e204.store on the PC, scan the QR with the iPhone camera, attach the file and press Send.
+- How to send a file from iPhone to Windows: open sharehat.in on the PC, scan the QR with the iPhone camera, attach the file and press Send.
 - Different networks: works over the internet, so devices do not need the same Wi-Fi; some strict office or school networks block direct connections.
 
 ## Links
-- [About ShareHat](https://sharehat.e204.store/about)
-- [Open the app](https://sharehat.e204.store/)
-- [How it works](https://sharehat.e204.store/how-it-works)
-- [Privacy](https://sharehat.e204.store/privacy)
+- [About ShareHat](https://sharehat.in/about)
+- [Open the app](https://sharehat.in/)
+- [How it works](https://sharehat.in/how-it-works)
+- [Privacy](https://sharehat.in/privacy)

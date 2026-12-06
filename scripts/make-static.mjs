@@ -17,7 +17,7 @@ writeFileSync(`${out}/config.js`, `// ShareHat: where the signaling server is.
 // Pairing needs this server to introduce the two devices (your files never go through it).
 //
 //   Running the Node server yourself (npm start)?  use "http://localhost:3000"
-//   Using your deployed site?                      use "https://clipboard.e204.store"
+//   Using your deployed site?                      use "https://sharehat.in"
 //
 window.SHAREHAT_SERVER = "${(process.env.SHAREHAT_SERVER || "http://localhost:3000").replace(/"/g, "")}";
 `)

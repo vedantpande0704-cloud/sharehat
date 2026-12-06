@@ -312,7 +312,7 @@ export default function About() {
                         <span className="size-2 rounded-full bg-[#febc2e]" />
                         <span className="size-2 rounded-full bg-[#28c840]" />
                       </div>
-                      <div className="rounded-full bg-muted px-3 py-1.5 text-xs font-medium">sharehat.e204.store</div>
+                      <div className="rounded-full bg-muted px-3 py-1.5 text-xs font-medium">sharehat.in</div>
                     </div>
                   )}
                   {i === 1 && (

@@ -11,4 +11,4 @@ Allow: /
 User-agent: Google-Extended
 Allow: /
 
-Sitemap: https://sharehat.e204.store/sitemap.xml
+Sitemap: https://sharehat.in/sitemap.xml

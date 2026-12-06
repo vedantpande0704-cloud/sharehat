@@ -106,7 +106,7 @@ export function HeroDemo({ className }: { className?: string }) {
                       <span className="h-7 w-28 rounded-full bg-primary" />
                     </div>
                     <div className="relative">
-                      <QrCode value="https://clipboard.e204.store/app?room=A3F7B2" className="w-[104px] rounded-2xl p-2 [&>div]:rounded-lg [&>div]:p-1.5" />
+                      <QrCode value="https://sharehat.in/app?room=A3F7B2" className="w-[104px] rounded-2xl p-2 [&>div]:rounded-lg [&>div]:p-1.5" />
                       {phase === "scan" && <motion.span className="absolute inset-0 rounded-2xl ring-2 ring-periwinkle-foreground/60" animate={{ opacity: [0, 1, 0] }} transition={{ duration: 1.4, repeat: Infinity }} />}
                     </div>
                   </motion.div>
@@ -170,7 +170,7 @@ export function HeroDemo({ className }: { className?: string }) {
                 {phase === "scan" && (
                   <motion.div key="cam" className="relative m-2 flex flex-1 flex-col items-center justify-center rounded-[22px] bg-[#16171a]" exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
                     <div className="relative size-24 opacity-70 blur-[0.6px]">
-                      <QrCode value="https://clipboard.e204.store/app?room=A3F7B2" className="bg-transparent p-0 [&>div]:p-1.5" />
+                      <QrCode value="https://sharehat.in/app?room=A3F7B2" className="bg-transparent p-0 [&>div]:p-1.5" />
                       {(["top-0 left-0 border-t-2 border-l-2", "top-0 right-0 border-t-2 border-r-2", "bottom-0 left-0 border-b-2 border-l-2", "right-0 bottom-0 border-r-2 border-b-2"] as const).map((c) => (
                         <span key={c} className={cn("absolute -m-2 size-5 rounded-[4px] border-white", c)} />
                       ))}

@@ -2,7 +2,7 @@
  * Landing page copy. The FAQ and steps here also feed the JSON-LD (FAQPage, HowTo) written by the
  * prerender script, so what search engines and AI answer engines read always matches the page.
  */
-export const SITE = "https://sharehat.e204.store"
+export const SITE = "https://sharehat.in"
 export const PAGE_URL = `${SITE}/about`
 
 export const SEO = {
@@ -23,7 +23,7 @@ export const FACTS = [
 ]
 
 export const STEPS = [
-  { name: "Open ShareHat", text: "Go to sharehat.e204.store on both devices. No download, no sign-up." },
+  { name: "Open ShareHat", text: "Go to sharehat.in on both devices. No download, no sign-up." },
   { name: "Scan or type the code", text: "Scan the QR with your phone camera, or type the 6-character code on the other device." },
   { name: "Send anything", text: "Drop files, photos, links or text. They move straight between the two devices." },
 ]
@@ -64,7 +64,7 @@ export const FAQ = [
   },
   {
     q: "How do I send a file from my iPhone to a Windows PC?",
-    a: "Open sharehat.e204.store on the PC, then scan the QR code with your iPhone camera. Tap the paperclip, pick the file and press Send. It arrives on the PC in seconds.",
+    a: "Open sharehat.in on the PC, then scan the QR code with your iPhone camera. Tap the paperclip, pick the file and press Send. It arrives on the PC in seconds.",
   },
   {
     q: "Is ShareHat secure and private?",

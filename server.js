@@ -63,6 +63,14 @@ if (!require('fs').existsSync(path.join(WEB_DIST, 'index.html'))) {
   console.warn('[ShareHat] dist/web is missing. Run `npm run build` before `npm start`.');
 }
 
+// Old address → new one (set CANONICAL_HOST=sharehat.in once its certificate is live). Links and QR codes keep working.
+app.use((req, res, next) => {
+  const canon = process.env.CANONICAL_HOST;
+  if (canon && req.hostname && req.hostname !== canon && req.hostname.endsWith('e204.store') && !req.path.startsWith('/socket.io/')) {
+    return res.redirect(301, `https://${canon}${req.originalUrl}`);
+  }
+  next();
+});
 // Anonymous page-view counts (page, campaign source, referring site); see stats.js.
 app.use((req, res, next) => {
   if (req.method === 'GET' && !path.extname(req.path) && !/^\/(api|socket\.io)\//.test(req.path)) stats.visit(req);

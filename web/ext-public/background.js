@@ -2,7 +2,7 @@
 // The side panel owns the actual connection; this worker only queues text for it.
 
 const DEFAULT_SETTINGS = {
-  serverUrl: 'https://sharehat.e204.store',
+  serverUrl: 'https://sharehat.in',
   autoCopy: false,
   notifications: true
 };

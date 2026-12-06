@@ -13,6 +13,6 @@
   "side_panel": { "default_path": "sidepanel.html" },
   "background": { "service_worker": "background.js" },
   "permissions": ["sidePanel", "storage", "contextMenus", "notifications", "activeTab", "clipboardWrite"],
-  "host_permissions": ["http://localhost:3000/*", "http://127.0.0.1:3000/*", "https://clipboard.e204.store/*"],
+  "host_permissions": ["http://localhost:3000/*", "http://127.0.0.1:3000/*", "https://sharehat.in/*", "https://sharehat.e204.store/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"]
 }
