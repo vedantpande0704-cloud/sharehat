@@ -109,7 +109,7 @@ app.get('/sw.js', (req, res) => {
   res.set({ 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' });
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
-app.use(express.static('public', { etag: true, lastModified: true }));
+app.use(express.static('public', { etag: true, lastModified: true, extensions: ['html'] }));
 
 // ── RATE LIMITING ENGINE (Sliding window per IP / key) ──────────────────────
 class RateLimiter {
