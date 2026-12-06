@@ -38,6 +38,8 @@ import { Logo, LogoMark } from "@/components/sharehat/Logo"
 import { StatusPill } from "@/components/sharehat/StatusPill"
 import { SessionTimer } from "@/components/sharehat/SessionTimer"
 import { QrScanner } from "@/components/sharehat/QrScanner"
+import { MediaAccessHost } from "@/components/sharehat/MediaAccessHost"
+import { ensureMediaAccess } from "@/lib/mediaAccess"
 import { Conversation, type Filter } from "@/components/sharehat/Conversation"
 import { Composer, DropZone } from "@/components/sharehat/Composer"
 import { EndSessionDialog, HowItWorksDialog } from "@/components/sharehat/Dialogs"
@@ -224,7 +226,7 @@ export default function AppPage() {
               view={view}
               filter={filter}
               setFilter={setFilter}
-              onScan={() => setScanOpen(true)}
+              onScan={() => void ensureMediaAccess("camera").then((ok) => ok && setScanOpen(true))}
               onGoConnect={() => go("connect")}
             />
           </DropZone>
@@ -252,6 +254,7 @@ export default function AppPage() {
         </main>
       </div>
 
+      <MediaAccessHost />
       <QrScanner open={scanOpen} onOpenChange={setScanOpen} onCode={(c) => engine.join(c)} onTypeInstead={() => setView("connect")} />
       <EndSessionDialog open={endOpen} onOpenChange={setEndOpen} onConfirm={() => engine.endSession()} unsaved={engine.unsavedFiles()} connected={state.status === "connected"} mode={state.group ? (state.role === "host" ? "group-host" : "group-member") : "pair"} />
       <HowItWorksDialog open={howOpen} onOpenChange={setHowOpen} />

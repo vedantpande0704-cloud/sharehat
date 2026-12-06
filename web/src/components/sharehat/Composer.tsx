@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { AnimatePresence, motion } from "motion/react"
 import { ArrowUpIcon, BarChart3Icon, EyeIcon, EyeOffIcon, FileIcon, FolderIcon, KeyRoundIcon, MicIcon, PaperclipIcon, PencilLineIcon, ShieldCheckIcon, XIcon } from "lucide-react"
 import { RecordBar, useVoiceRecorder } from "./Extras"
+import { ensureMediaAccess } from "@/lib/mediaAccess"
 const DoodleDialog = lazy(() => import("./ExtrasDialogs").then((m) => ({ default: m.DoodleDialog })))
 const PollDialog = lazy(() => import("./ExtrasDialogs").then((m) => ({ default: m.PollDialog })))
 import { readDroppedFolders, zipFolder } from "@/lib/zip"
@@ -382,7 +383,7 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
           )}
           {!has && !secret && (
             <motion.span key="mic" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={{ type: "spring", stiffness: 600, damping: 28 }} className="flex">
-              <Button type="button" variant="ghost" size={compact ? "icon-sm" : "icon"} className="text-muted-foreground pointer-coarse:size-11" onClick={() => void voice.start()} aria-label="Record a voice note" title="Record a voice note">
+              <Button type="button" variant="ghost" size={compact ? "icon-sm" : "icon"} className="text-muted-foreground pointer-coarse:size-11" onClick={() => void ensureMediaAccess("microphone").then((ok) => ok && voice.start())} aria-label="Record a voice note" title="Record a voice note">
                 <MicIcon />
               </Button>
             </motion.span>
