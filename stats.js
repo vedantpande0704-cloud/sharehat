@@ -40,6 +40,7 @@ function visit(req) {
 function event(name) { bump(bucket().events, name); }
 
 function save() { if (!FILE) return; try { fs.writeFileSync(FILE, JSON.stringify(days)); } catch (e) { console.warn('[stats] save failed', e.message); } }
+setInterval(save, 10 * 60e3).unref();
 setInterval(() => { save(); console.log('[stats]', today(), JSON.stringify(bucket())); }, 3600e3).unref();
 process.on('SIGTERM', () => { save(); });
 

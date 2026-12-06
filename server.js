@@ -149,7 +149,7 @@ const createRoomLimiter = new RateLimiter(60 * 1000, 20); // max 20 rooms per mi
 const joinRoomLimiter   = new RateLimiter(10 * 1000, 15); // max 15 joins per 10s per IP
 
 // Anonymous step counts from the app (see web/src/lib/track.ts): a name from a fixed list, nothing else.
-const STEP_EVENTS = new Set(['connect-failed','route-direct','route-relay','first-text','first-file','otp','secret','voice-note','doodle','poll','vote','reaction','nudge','folder','resume','remember-device','install','share-in','hindi','dark-mode','zip-all','landing-cta','msg-blocked','msg-warned']);
+const STEP_EVENTS = new Set(['connect-failed','route-direct','route-relay','first-text','first-file','otp','secret','voice-note','doodle','poll','vote','reaction','nudge','folder','resume','remember-device','install','share-in','hindi','dark-mode','zip-all','landing-cta','msg-blocked','msg-warned','file-done']);
 const stepLimiter = new RateLimiter(60 * 1000, 120);
 app.post('/api/e', express.json({ limit: '200b', type: () => true }), (req, res) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';

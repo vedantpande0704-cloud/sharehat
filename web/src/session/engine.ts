@@ -1298,6 +1298,7 @@ export class ShareHatSession {
     const t = this.incoming
     if (!t) return
     this.incoming = null
+    track("file-done")
     const url = URL.createObjectURL(new Blob(t.chunks, { type: safeMime(t.mime) }))
     this.updateItem<FileItem>(t.id, { state: "done", bytes: t.size, url })
     const item = this.state.items.find((i) => i.id === t.id) as FileItem
@@ -1671,6 +1672,7 @@ export class ShareHatSession {
     const t = link.incoming
     if (!t) return
     link.incoming = null
+    track("file-done")
     const url = URL.createObjectURL(new Blob(t.chunks, { type: safeMime(t.mime) }))
     this.updateItem<FileItem>(t.id, { state: "done", bytes: t.size, url })
   }
