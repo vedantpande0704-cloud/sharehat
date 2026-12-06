@@ -14,9 +14,6 @@ export const joinErrorCopy: Record<JoinErrorReason, { title: string; body: strin
   full: { title: "This room is full", body: "It already has as many devices as it can take. Ask for a fresh code, or start your own session." },
   "own-room": { title: "That’s your own code", body: "Enter the code shown on the other device." },
   "rate-limited": { title: "Too many attempts", body: "Wait a few seconds, then try again." },
-  declined: { title: "They didn’t let you in", body: "The other device declined. Check you have the right code, or ask them to try again." },
-  timeout: { title: "No answer from the other device", body: "They didn’t tap Allow within a minute. Ask them to keep ShareHat open, then try again." },
-  busy: { title: "Someone else is asking to join", body: "The other device is answering another request. Try again in a moment." },
   locked: { title: "This group is locked", body: "The person who made it has stopped new people joining. Ask them to unlock it." },
 }
 

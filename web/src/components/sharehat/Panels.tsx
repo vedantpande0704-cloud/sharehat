@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { ArrowLeftIcon, CheckIcon, CircleAlertIcon, LinkIcon, QrCodeIcon, RefreshCwIcon, ScanLineIcon, UserPlusIcon, UsersIcon, WifiOffIcon, XIcon } from "lucide-react"
+import { ArrowLeftIcon, CheckIcon, CircleAlertIcon, LinkIcon, QrCodeIcon, RefreshCwIcon, ScanLineIcon, UsersIcon, WifiOffIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Avatar } from "./Avatar"
@@ -181,7 +181,7 @@ function CopyInviteButton({ engine, disabled, mobile }: { engine: ShareHatSessio
 export function JoiningPanel({ state, engine }: { state: SessionState; engine: ShareHatSession }) {
   const found = state.status === "connecting" || state.status === "connected"
   const steps = [
-    { label: state.awaitingApproval ? "Waiting for them to let you in" : "Found the room", done: found, active: !found },
+    { label: "Found the room", done: found, active: !found },
     { label: "Opening a direct, encrypted channel", done: state.status === "connected", active: found },
     { label: "Ready to share", done: false, active: false },
   ]
@@ -326,69 +326,5 @@ function MyDevices({ state, engine }: { state: SessionState; engine: ShareHatSes
         ))}
       </ul>
     </section>
-  )
-}
-
-/** Host: "Mango Fox · Chrome on Windows wants to join" with Allow / Decline. Shown on every view. */
-export function JoinRequests({ state, engine }: { state: SessionState; engine: ShareHatSession }) {
-  const reqs = state.joinRequests
-  return (
-    <div className="pointer-events-none fixed inset-x-3 top-3 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-4 sm:top-4 sm:items-end">
-      <AnimatePresence>
-        {reqs.map((r) => (
-          <motion.div
-            key={r.id}
-            role="alertdialog"
-            aria-labelledby={`jr-${r.id}`}
-            aria-describedby={`jr-d-${r.id}`}
-            initial={{ opacity: 0, y: -12, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -12, scale: 0.98 }}
-            transition={{ type: "spring", stiffness: 500, damping: 32 }}
-            className="pointer-events-auto w-full max-w-sm rounded-3xl bg-background p-4 shadow-[0_18px_50px_-12px_rgba(0,0,0,.35),0_0_0_1px_rgba(17,17,17,.06)]"
-          >
-            <div className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-lavender text-lavender-foreground" aria-hidden>
-                <UserPlusIcon className="size-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p id={`jr-${r.id}`} className="font-semibold">
-                  <span translate="no">{r.name}</span> wants to join
-                </p>
-                <p id={`jr-d-${r.id}`} className="text-sm text-muted-foreground">
-                  <span translate="no">{r.device || "Unknown device"}</span>. Only allow it if it’s you or someone you’re expecting.
-                </p>
-              </div>
-            </div>
-            <div className="mt-3 flex justify-end gap-2">
-              <Button type="button" variant="white" className="pointer-coarse:h-11" onClick={() => engine.answerJoin(r.id, false)}>
-                Decline
-              </Button>
-              <Button type="button" className="pointer-coarse:h-11" onClick={() => engine.answerJoin(r.id, true)}>
-                Allow
-              </Button>
-            </div>
-          </motion.div>
-        ))}
-      </AnimatePresence>
-    </div>
-  )
-}
-
-/** Guest: waiting for the host to tap Allow. */
-export function AwaitingApproval({ engine }: { engine: ShareHatSession }) {
-  return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} role="status" className="flex flex-wrap items-center gap-3 rounded-2xl bg-lavender px-4 py-3 text-lavender-foreground">
-      <span className="size-5 shrink-0 animate-spin rounded-full border-[2.5px] border-lavender-foreground border-r-transparent" aria-hidden />
-      <span className="min-w-0 flex-1 text-sm">
-        <span className="block font-semibold">Waiting for the other device to let you in</span>
-        <span className="block opacity-80">
-          They’ll see <span translate="no">{myProfile().name}</span> asking to join.
-        </span>
-      </span>
-      <Button type="button" variant="white" size="sm" className="pointer-coarse:h-10" onClick={() => engine.cancelJoin()}>
-        Cancel
-      </Button>
-    </motion.div>
   )
 }

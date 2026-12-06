@@ -301,25 +301,9 @@ io.on('connection', (socket) => {
     const room = rooms.get(payload.code);
     if (!room || room.hostId !== socket.id) return;
     room.viaPair = true;
-    room.pairTicket = crypto.randomBytes(12).toString('hex');
-    for (const sid of pairPeers(payload.pairId, socket.id, socket.data.side)) io.to(sid).emit('pair-invite', { pairId: payload.pairId, code: payload.code, ticket: room.pairTicket });
+    for (const sid of pairPeers(payload.pairId, socket.id, socket.data.side)) io.to(sid).emit('pair-invite', { pairId: payload.pairId, code: payload.code });
   });
   socket.on('disconnect', dropPresence);
-  // Waiting guests leave the host's queue; a host leaving turns its waiting guests away.
-  socket.on('disconnect', () => {
-    const code = socket.data.pendingRoom;
-    const room = code && rooms.get(code);
-    if (room && room.pending && room.pending.has(socket.id)) {
-      clearTimeout(room.pending.get(socket.id).timer);
-      room.pending.delete(socket.id);
-      io.to(room.hostId).emit('join-request-cancel', { id: socket.id });
-    }
-    for (const [c, rm] of rooms) {
-      if (rm.hostId !== socket.id || !rm.pending) continue;
-      for (const [gid, e] of rm.pending) { clearTimeout(e.timer); io.to(gid).emit('join-error', { code: c, reason: 'not-found' }); }
-      rm.pending.clear();
-    }
-  });
 
   // ── Create Room ────────────────────────────────────────────────────────────
   socket.on('create-room', () => {
@@ -351,37 +335,7 @@ io.on('connection', (socket) => {
   });
 
   // ── Join Room ──────────────────────────────────────────────────────────────
-  // ── Join (with host approval) ─────────────────────────────────────────────
-  // A guessed or leaked code is not enough: the host sees who is asking ("Mango Fox · Chrome on Windows")
-  // and taps Allow. One-tap joins from a remembered device skip the question.
-  const APPROVAL_MS = 60 * 1000;
-  const cleanMeta = (m) => {
-    const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n) : '');
-    return { name: str(m && m.name, 40) || 'Someone', device: str(m && m.device, 60) };
-  };
-  const admit = (room, code) => {
-    if (room.group) {
-      const token = crypto.randomBytes(16).toString('hex');
-      const existing = [...room.members.keys()];
-      room.members.set(socket.id, token);
-      room.seats.add(token);
-      socket.join(code);
-      socket.emit('group-joined', { roomCode: code, expiresAt: room.expiresAt, token, you: socket.id, members: existing, hostId: room.hostId, locked: room.locked, max: GROUP_MAX });
-      socket.to(code).emit('member-joined', { id: socket.id });
-      stats.event('group-joined');
-      return;
-    }
-    room.peerId = socket.id;
-    room.peerToken = crypto.randomBytes(16).toString('hex');
-    socket.join(code);
-    const info = { roomCode: code, peerCount: 2, expiresAt: room.expiresAt };
-    socket.emit('device-connected',        { ...info, token: room.peerToken });
-    socket.to(code).emit('device-connected', info);
-    stats.event(room.viaPair ? 'one-tap' : 'connected');
-  };
-  socket.data.admit = admit;
-
-  socket.on('join-room', (rawCode, rawMeta) => {
+  socket.on('join-room', (rawCode) => {
     const fail = (reason, code = '') => (stats.event(`join-fail-${reason}`), socket.emit('join-error', { code, reason }));
     stats.event('join-attempt');
     if (!rawCode || typeof rawCode !== 'string') return fail('invalid');
@@ -397,67 +351,33 @@ io.on('connection', (socket) => {
       const closed = closedRooms.get(code);
       return fail(closed ? closed.reason : 'not-found', code);
     }
-    room.pending = room.pending || new Map();
     if (room.group) {
       if (room.members.has(socket.id)) return fail('own-room', code);
       if (room.locked)                 return fail('locked', code);
-      if (room.members.size + room.pending.size >= GROUP_MAX) return fail('full', code);
-    } else {
-      if (room.peerId)               return fail('full', code);     // 2-device cap
-      if (socket.id === room.hostId) return fail('own-room', code); // Can't join your own room
-      if (!room.hostId)              return fail('not-found', code); // host is away
-      if (room.pairTicket && rawMeta && rawMeta.ticket === room.pairTicket) {   // one-tap from a remembered device
-        room.pairTicket = null;
-        return admit(room, code);
-      }
-      if (room.pending.size)         return fail('busy', code);       // someone else is already asking
+      if (room.members.size >= GROUP_MAX) return fail('full', code);
+      const token = crypto.randomBytes(16).toString('hex');
+      const existing = [...room.members.keys()];
+      room.members.set(socket.id, token);
+      room.seats.add(token);
+      socket.join(code);
+      socket.emit('group-joined', { roomCode: code, expiresAt: room.expiresAt, token, you: socket.id, members: existing, hostId: room.hostId, locked: room.locked, max: GROUP_MAX });
+      socket.to(code).emit('member-joined', { id: socket.id });
+      stats.event('group-joined');
+      return;
     }
-    if (!room.hostId || !io.sockets.sockets.get(room.hostId)) return fail('not-found', code);
-    if (room.pending.has(socket.id)) return;
+    if (room.peerId)               return fail('full', code);     // 2-device cap
+    if (socket.id === room.hostId) return fail('own-room', code); // Can't join your own room
+    if (!room.hostId && !room.group) return fail('not-found', code); // host is away
 
-    const meta = cleanMeta(rawMeta);
-    const timer = setTimeout(() => {
-      if (!room.pending.delete(socket.id)) return;
-      io.to(room.hostId).emit('join-request-cancel', { id: socket.id });
-      fail('timeout', code);
-    }, APPROVAL_MS);
-    room.pending.set(socket.id, { timer, code });
-    socket.data.pendingRoom = code;
-    stats.event('join-asked');
-    io.to(room.hostId).emit('join-request', { id: socket.id, name: meta.name, device: meta.device, group: !!room.group });
-    socket.emit('join-pending', { code });
-  });
+    room.peerId = socket.id;
+    room.peerToken = crypto.randomBytes(16).toString('hex');
+    socket.join(code);
 
-  // The host answers a join request.
-  socket.on('join-decision', (payload) => {
-    if (!payload || typeof payload.id !== 'string') return;
-    let room = null, code = '';
-    for (const [c, r] of rooms) if (r.hostId === socket.id && r.pending && r.pending.has(payload.id)) { room = r; code = c; break; }
-    if (!room) return;
-    const entry = room.pending.get(payload.id);
-    clearTimeout(entry.timer);
-    room.pending.delete(payload.id);
-    const guest = io.sockets.sockets.get(payload.id);
-    if (!guest) return;
-    guest.data.pendingRoom = null;
-    if (payload.allow !== true) {
-      stats.event('join-fail-declined');
-      return guest.emit('join-error', { code, reason: 'declined' });
-    }
-    if (!room.group && room.peerId) return guest.emit('join-error', { code, reason: 'full' });
-    stats.event('join-allowed');
-    guest.data.admit(room, code);
-  });
-
-  // The guest gives up waiting.
-  socket.on('join-cancel', () => {
-    const code = socket.data.pendingRoom;
-    const room = code && rooms.get(code);
-    if (!room || !room.pending || !room.pending.has(socket.id)) return;
-    clearTimeout(room.pending.get(socket.id).timer);
-    room.pending.delete(socket.id);
-    socket.data.pendingRoom = null;
-    io.to(room.hostId).emit('join-request-cancel', { id: socket.id });
+    const peerCount = 2;
+    const info = { roomCode: code, peerCount, expiresAt: room.expiresAt };
+    socket.emit('device-connected',        { ...info, token: room.peerToken });
+    socket.to(code).emit('device-connected', info);
+    stats.event(room.viaPair ? 'one-tap' : 'connected');
   });
 
   // ── Resume (same device comes back after a blip, or taps Reconnect) ────────
