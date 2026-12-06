@@ -2,6 +2,7 @@ const express = require('express');
 const http    = require('http');
 const crypto  = require('crypto');
 const { Server } = require('socket.io');
+const compression = require('compression');
 const stats   = require('./stats');
 
 const app    = express();
@@ -9,6 +10,7 @@ const server = http.createServer(app);
 
 // Enable trusted proxy support (e.g. Railway, Nginx, Cloudflare)
 app.set('trust proxy', 1);
+app.use(compression());
 app.disable('x-powered-by');
 
 // ── CORS ────────────────────────────────────────────────────────────────────
@@ -95,7 +97,11 @@ app.get(['/privacy.html', '/terms.html', '/extension.html'], (req, res) => {
   res.redirect(301, req.path.replace('.html', ''));
 });
 
-app.use(express.static(WEB_DIST, { etag: true, lastModified: true, index: 'index.html' }));
+app.use(express.static(WEB_DIST, {
+  etag: true, lastModified: true, index: 'index.html',
+  // File names under /assets/ change whenever their content does, so browsers can keep them for a year.
+  setHeaders: (res, file) => { if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); },
+}));
 app.get('/sw.js', (req, res) => {
   res.set({ 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' });
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
@@ -251,8 +257,9 @@ function pairPeers(pairId, socketId, side) {
 // ── SOCKET.IO EVENT HANDLERS ─────────────────────────────────────────────────
 io.on('connection', (socket) => {
   const forwarded = socket.handshake.headers['x-forwarded-for'];
+  // Railway's proxy appends the real client address LAST; earlier entries come from the client and can be faked.
   const clientIp  = forwarded
-    ? forwarded.split(',')[0].trim()
+    ? forwarded.split(',').map((s) => s.trim()).filter(Boolean).pop()
     : (socket.handshake.address || socket.conn.remoteAddress || 'unknown');
 
   // ── My devices: presence + one-tap invite ──────────────────────────────────
