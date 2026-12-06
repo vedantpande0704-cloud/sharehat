@@ -2,6 +2,7 @@ const express = require('express');
 const http    = require('http');
 const crypto  = require('crypto');
 const { Server } = require('socket.io');
+const stats   = require('./stats');
 
 const app    = express();
 const server = http.createServer(app);
@@ -61,6 +62,18 @@ const WEB_DIST = path.join(__dirname, 'dist', 'web');
 if (!require('fs').existsSync(path.join(WEB_DIST, 'index.html'))) {
   console.warn('[ShareHat] dist/web is missing. Run `npm run build` before `npm start`.');
 }
+
+// Anonymous page-view counts (page, campaign source, referring site); see stats.js.
+app.use((req, res, next) => {
+  if (req.method === 'GET' && !path.extname(req.path) && !/^\/(api|socket\.io)\//.test(req.path)) stats.visit(req);
+  next();
+});
+// Private, key-protected daily totals for the weekly marketing review.
+app.get('/api/stats', (req, res) => {
+  const key = process.env.STATS_KEY;
+  if (!key || req.query.key !== key) return res.status(404).end();
+  res.set('Cache-Control', 'no-store').json(stats.report(Number(req.query.days) || 30));
+});
 
 // Old invite links (/?room=CODE) and QR codes keep working: send them to the app.
 app.get('/', (req, res, next) => {
@@ -260,6 +273,7 @@ io.on('connection', (socket) => {
     if (!signalingLimiter.isAllowed(socket.id)) return;
     const room = rooms.get(payload.code);
     if (!room || room.hostId !== socket.id) return;
+    room.viaPair = true;
     for (const sid of pairPeers(payload.pairId, socket.id, socket.data.side)) io.to(sid).emit('pair-invite', { pairId: payload.pairId, code: payload.code });
   });
   socket.on('disconnect', dropPresence);
@@ -290,6 +304,7 @@ io.on('connection', (socket) => {
     socket.join(code);
     // The token lets this device take its seat back after a network blip.
     socket.emit('room-created', code, { expiresAt: now + ROOM_TTL_MS, token: hostToken });
+    stats.event('room-created');
   });
 
   // ── Join Room ──────────────────────────────────────────────────────────────
@@ -319,6 +334,7 @@ io.on('connection', (socket) => {
       socket.join(code);
       socket.emit('group-joined', { roomCode: code, expiresAt: room.expiresAt, token, you: socket.id, members: existing, hostId: room.hostId, locked: room.locked, max: GROUP_MAX });
       socket.to(code).emit('member-joined', { id: socket.id });
+      stats.event('group-joined');
       return;
     }
     if (room.peerId)               return fail('full', code);     // 2-device cap
@@ -333,6 +349,7 @@ io.on('connection', (socket) => {
     const info = { roomCode: code, peerCount, expiresAt: room.expiresAt };
     socket.emit('device-connected',        { ...info, token: room.peerToken });
     socket.to(code).emit('device-connected', info);
+    stats.event(room.viaPair ? 'one-tap' : 'connected');
   });
 
   // ── Resume (same device comes back after a blip, or taps Reconnect) ────────
@@ -400,6 +417,7 @@ io.on('connection', (socket) => {
     room.members = new Map([[socket.id, room.hostToken]]);
     room.seats = new Set([room.hostToken]); // every token issued in this room, so dropped devices can come back
     socket.emit('room-group', { roomCode: code, max: GROUP_MAX });
+    stats.event('group-made');
   });
 
   // ...and back again, as long as nobody has joined yet.
