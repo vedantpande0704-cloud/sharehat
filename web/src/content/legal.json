@@ -318,7 +318,7 @@
         },
         {
           "t": "p",
-          "x": "Because ShareHat has no accounts and does not keep message or file contents, there is usually no personal data we can retrieve about you. You may still ask us about the data we process, ask for correction or erasure where it exists, or raise a grievance, by writing to the contact address below. We aim to acknowledge requests within 24 hours and resolve them within 15 days."
+          "x": "Because ShareHat has no accounts and does not keep message or file contents, there is usually no personal data we can retrieve about you. You may still ask us about the data we process, ask for correction or erasure where it exists, or raise a grievance, by writing to the Grievance Officer below. We aim to acknowledge requests within 24 hours and resolve them within 15 days."
         }
       ]
     },
@@ -336,7 +336,7 @@
       ]
     },
     {
-      "title": "16. Contact",
+      "title": "16. Contact and Grievance Officer",
       "blocks": [
         {
           "t": "p",
@@ -344,7 +344,11 @@
         },
         {
           "t": "p",
-          "x": "Email: support@clipboard.e204.store"
+          "x": "Email: hello@sharehat.in"
+        },
+        {
+          "t": "p",
+          "x": "Grievance Officer: Vedant Pandey. Email: hello@sharehat.in. Complaints are acknowledged within 24 hours and resolved within 15 days, as required by the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021."
         }
       ]
     }
@@ -663,7 +667,7 @@
       ]
     },
     {
-      "title": "17. Contact",
+      "title": "17. Contact and Grievance Officer",
       "blocks": [
         {
           "t": "p",
@@ -671,7 +675,11 @@
         },
         {
           "t": "p",
-          "x": "Email: support@clipboard.e204.store"
+          "x": "Email: hello@sharehat.in"
+        },
+        {
+          "t": "p",
+          "x": "Grievance Officer: Vedant Pandey. Email: hello@sharehat.in. Complaints are acknowledged within 24 hours and resolved within 15 days, as required by the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021."
         }
       ]
     }
