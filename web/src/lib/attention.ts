@@ -52,7 +52,8 @@ export function useAttention(state: SessionState) {
     const incoming = fresh.filter((i) => (i.kind === "system" ? /nudged you/.test(i.text) : i.dir === "in"))
     if (!incoming.length) return
     unread.current += incoming.length
-    if (state.prefs.sound) ping()
+    // Nudges have their own sound (played by the app page), so only ping for other items.
+    if (state.prefs.sound && incoming.some((i) => !(i.kind === "system" && /nudged you/.test(i.text)))) ping()
     const last = describe(incoming[incoming.length - 1], state.peerProfile?.name ?? "ShareHat")
     if (last && state.prefs.notify && "Notification" in window && Notification.permission === "granted") {
       try {

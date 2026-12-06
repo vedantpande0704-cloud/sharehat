@@ -1214,7 +1214,6 @@ export class ShareHatSession {
         this.lastNudgeIn = Date.now()
         this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "info", text: `${this.state.peerProfile?.name ?? "They"} nudged you` })
         this.set({ nudgedAt: Date.now() })
-        if ("vibrate" in navigator) navigator.vibrate?.([90, 50, 90, 50, 140])
         return
       }
       if (msg.type === "copied" && typeof msg.id === "string") {
@@ -1648,7 +1647,6 @@ export class ShareHatSession {
         this.lastNudgeIn = Date.now()
         this.push({ kind: "system", id: uid(), ts: Date.now(), tone: "info", text: `${member()?.profile?.name ?? "Someone"} nudged you` })
         this.set({ nudgedAt: Date.now() })
-        if ("vibrate" in navigator) navigator.vibrate?.([90, 50, 90, 50, 140])
         return
       case "file-start": {
         const t: IncomingTransfer = { id: String(msg.transferId).slice(0, 40), chunks: [], received: 0, size: Number(msg.size) || 0, name: String(msg.name || "file").slice(0, 200), mime: String(msg.mimeType || ""), endSeen: false }

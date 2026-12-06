@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { haptic, nudgeSound, nudgeSentSound } from "@/lib/feedback"
 import { getLang, setLang, startTranslating, stopTranslating, subscribeLang } from "@/lib/i18n"
 import { Link, useSearchParams } from "react-router-dom"
 import {
@@ -297,12 +298,16 @@ function Content(props: {
   // Nudged: shake the chat (or just flash it when motion is reduced).
   useEffect(() => {
     if (!state.nudgedAt || !shell.current) return
+    haptic([90, 50, 90, 50, 140])
+    if (state.prefs.sound) nudgeSound()
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     if (reduce) animate(shell.current, { backgroundColor: ["rgba(185,168,245,.35)", "rgba(185,168,245,0)"] }, { duration: 0.8 })
     else animate(shell.current, { x: [0, -14, 14, -10, 10, -6, 6, -2, 0], rotate: [0, -0.6, 0.6, -0.4, 0.4, 0] }, { duration: 0.6, ease: "easeInOut" })
   }, [state.nudgedAt])
   const sendNudge = () => {
     if (!engine.nudge()) return
+    haptic(12)
+    if (state.prefs.sound) nudgeSentSound()
     if (bell.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) animate(bell.current, { rotate: [0, -22, 20, -14, 10, 0] }, { duration: 0.55 })
   }
   const incoming = state.items.find((i): i is FileItem => i.kind === "file" && i.dir === "in" && i.state === "receiving")
