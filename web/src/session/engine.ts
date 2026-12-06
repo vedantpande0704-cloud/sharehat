@@ -37,7 +37,15 @@ export type Status =
   | "failed" // 30 s passed without a channel
   | "ended"
 
-export type JoinErrorReason = "invalid" | "not-found" | "expired" | "ended" | "full" | "own-room" | "rate-limited" | "locked"
+export type JoinErrorReason = "invalid" | "not-found" | "expired" | "ended" | "full" | "own-room" | "rate-limited" | "locked" | "declined" | "timeout" | "busy"
+/** Someone asking to join the room this device hosts. */
+export interface JoinRequest {
+  id: string
+  name: string
+  device: string
+  group: boolean
+  at: number
+}
 export type EndReason = "you-ended" | "ended-by-peer" | "host-left" | "expired" | "removed"
 
 export interface TextItem {
@@ -200,6 +208,10 @@ export interface SessionState {
   joinedFromLink: boolean
   /** Code we're trying to join right now. */
   joiningCode: string
+  /** Guest side: the host has been asked and hasn't answered yet. */
+  awaitingApproval: boolean
+  /** Host side: devices asking to join. */
+  joinRequests: JoinRequest[]
 }
 
 export interface EngineOptions {
@@ -306,6 +318,8 @@ export class ShareHatSession {
     peerLeft: null,
     joinedFromLink: false,
     joiningCode: "",
+    awaitingApproval: false,
+    joinRequests: [],
   }
 
   constructor(opts: EngineOptions) {
@@ -365,13 +379,13 @@ export class ShareHatSession {
     socket.on("connect", () => void this.announceDevices())
     socket.on("pair-online", ({ pairId }: { pairId: string }) => this.set({ devices: this.state.devices.map((d) => (d.pairId === pairId ? { ...d, online: true } : d)) }))
     socket.on("pair-offline", ({ pairId }: { pairId: string }) => this.set({ devices: this.state.devices.map((d) => (d.pairId === pairId ? { ...d, online: false } : d)) }))
-    socket.on("pair-invite", ({ pairId, code }: { pairId: string; code: string }) => {
+    socket.on("pair-invite", ({ pairId, code, ticket }: { pairId: string; code: string; ticket?: string }) => {
       const d = this.state.devices.find((x) => x.pairId === pairId)
       if (!d) return
       // Only jump in when we're idle; otherwise just let them know.
       if (this.state.status === "waiting" && !this.state.group && !this.state.everConnected) {
         this.set({ invitedBy: d.name })
-        this.join(code)
+        this.join(code, ticket)
       } else this.set({ invitedBy: d.name })
       setTimeout(() => this.set({ invitedBy: null }), 6000)
     })
@@ -402,10 +416,17 @@ export class ShareHatSession {
     // Servers before v3 send "room-full" for every join problem.
     socket.on("room-full", () => socket.listeners("join-error")[0]?.({ code: this.pendingJoin ?? "", reason: "not-found" }))
 
+    socket.on("join-pending", () => this.set({ awaitingApproval: true }))
+    socket.on("join-request", (r: { id: string; name: string; device: string; group: boolean }) => {
+      if (this.state.joinRequests.some((x) => x.id === r.id)) return
+      this.set({ joinRequests: [...this.state.joinRequests, { ...r, at: Date.now() }] })
+    })
+    socket.on("join-request-cancel", ({ id }: { id: string }) => this.set({ joinRequests: this.state.joinRequests.filter((x) => x.id !== id) }))
     socket.on("join-error", (err: { code: string; reason: JoinErrorReason }) => {
       this.pendingJoin = null
       this.set({
         joinError: err,
+        awaitingApproval: false,
         joiningCode: "",
         status: this.ownRoom ? "waiting" : "ended",
         role: this.ownRoom ? "host" : null,
@@ -425,7 +446,7 @@ export class ShareHatSession {
         if (this.ownRoom) socket.emit("end-room", this.ownRoom)
         this.ownRoom = ""
         this.pendingJoin = null
-        this.set({ role: "guest", roomCode: info.roomCode, joinError: null, joiningCode: "" })
+        this.set({ role: "guest", roomCode: info.roomCode, joinError: null, joiningCode: "", awaitingApproval: false })
       }
       this.set({ status: "connecting", expiresAt: info.expiresAt ?? this.state.expiresAt, peerLeft: null })
       this.armWatchdog()
@@ -529,6 +550,7 @@ export class ShareHatSession {
         roomCode: info.roomCode,
         expiresAt: info.expiresAt ?? this.state.expiresAt,
         joinError: null,
+        awaitingApproval: false,
         joiningCode: "",
         locked: !!info.locked,
         members,
@@ -580,7 +602,19 @@ export class ShareHatSession {
     this.socket?.emit("create-room")
   }
 
-  join(raw: string) {
+  /** Host: let a waiting device in, or turn it away. */
+  answerJoin(id: string, allow: boolean) {
+    this.socket?.emit("join-decision", { id, allow })
+    this.set({ joinRequests: this.state.joinRequests.filter((x) => x.id !== id) })
+  }
+  /** Guest: stop waiting for the host. */
+  cancelJoin() {
+    this.socket?.emit("join-cancel")
+    this.pendingJoin = null
+    this.set({ awaitingApproval: false, joiningCode: "", status: this.ownRoom ? "waiting" : "ended", role: this.ownRoom ? "host" : null, roomCode: this.ownRoom })
+  }
+
+  join(raw: string, ticket?: string) {
     const code = raw.replace(/[^a-z0-9]/gi, "").toUpperCase()
     if (code.length < 3) {
       this.set({ joinError: { code, reason: "invalid" } })
@@ -592,7 +626,7 @@ export class ShareHatSession {
     }
     this.pendingJoin = code
     this.set({ status: "joining", joinError: null, joiningCode: code })
-    this.socket?.emit("join-room", code)
+    this.socket?.emit("join-room", code, { name: myProfile().name, device: describeThisDevice(), ticket })
   }
 
   clearJoinError() {
@@ -1781,7 +1815,7 @@ export class ShareHatSession {
     clearSeat()
     this.teardownPeer()
     this.pendingJoin = null
-    this.set({ status: "starting", role: null, roomCode: "", expiresAt: null, route: null, peerName: null, peerProfile: null, everConnected: false, joinError: null, endReason: null, peerLeft: null, joiningCode: "" })
+    this.set({ status: "starting", role: null, roomCode: "", expiresAt: null, route: null, peerName: null, peerProfile: null, everConnected: false, joinError: null, endReason: null, peerLeft: null, joiningCode: "", awaitingApproval: false, joinRequests: [] })
   }
 
   private endLocally(reason: EndReason) {

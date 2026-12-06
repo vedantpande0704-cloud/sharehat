@@ -39,7 +39,7 @@ import { QrScanner } from "@/components/sharehat/QrScanner"
 import { Conversation, type Filter } from "@/components/sharehat/Conversation"
 import { Composer, DropZone } from "@/components/sharehat/Composer"
 import { EndSessionDialog, HowItWorksDialog } from "@/components/sharehat/Dialogs"
-import { EndedPanel, FailedPanel, JoiningPanel, LinkErrorPanel, OfflinePanel, PairingPanel, formatCode, shareInvite } from "@/components/sharehat/Panels"
+import { AwaitingApproval, EndedPanel, FailedPanel, JoinRequests, JoiningPanel, LinkErrorPanel, OfflinePanel, PairingPanel, formatCode, shareInvite } from "@/components/sharehat/Panels"
 import { useShareHatSession } from "@/session/useSession"
 import type { FileItem, SessionState, ShareHatSession } from "@/session/engine"
 import { isTouchDevice } from "@/lib/device"
@@ -251,6 +251,7 @@ export default function AppPage() {
       </div>
 
       <QrScanner open={scanOpen} onOpenChange={setScanOpen} onCode={(c) => engine.join(c)} onTypeInstead={() => setView("connect")} />
+      <JoinRequests state={state} engine={engine} />
       <EndSessionDialog open={endOpen} onOpenChange={setEndOpen} onConfirm={() => engine.endSession()} unsaved={engine.unsavedFiles()} connected={state.status === "connected"} mode={state.group ? (state.role === "host" ? "group-host" : "group-member") : "pair"} />
       <HowItWorksDialog open={howOpen} onOpenChange={setHowOpen} />
     </div>
@@ -279,6 +280,11 @@ function Content(props: {
   if (view === "connect") {
     return (
       <div className={scroll}>
+        {state.awaitingApproval && (
+          <div className="mx-auto mb-4 w-full max-w-3xl">
+            <AwaitingApproval engine={engine} />
+          </div>
+        )}
         {state.status === "connected" && !state.group ? (
           <ConnectedSummary state={state} />
         ) : (
