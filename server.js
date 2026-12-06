@@ -173,7 +173,9 @@ app.get('/api/ice-config', (req, res) => {
     { urls: 'stun:stun1.l.google.com:19302' }
   ];
 
-  if (process.env.TURN_URL) {
+  // TURN_URL may list several addresses separated by commas (UDP, TCP and TLS on ports 80 and 443).
+  const turnUrls = (process.env.TURN_URL || '').split(',').map((u) => u.trim()).filter(Boolean);
+  if (turnUrls.length) {
     if (process.env.TURN_SECRET) {
       // Short-lived HMAC credentials (1-hour window)
       const ttl       = 3600;
@@ -183,11 +185,11 @@ app.get('/api/ice-config', (req, res) => {
         .createHmac('sha1', process.env.TURN_SECRET)
         .update(username)
         .digest('base64');
-      iceServers.push({ urls: process.env.TURN_URL, username, credential });
+      iceServers.push({ urls: turnUrls, username, credential });
     } else if (process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
       // Static credentials (if configured)
       iceServers.push({
-        urls:       process.env.TURN_URL,
+        urls:       turnUrls,
         username:   process.env.TURN_USERNAME,
         credential: process.env.TURN_CREDENTIAL
       });
