@@ -39,6 +39,8 @@ import { StatusPill } from "@/components/sharehat/StatusPill"
 import { SessionTimer } from "@/components/sharehat/SessionTimer"
 import { QrScanner } from "@/components/sharehat/QrScanner"
 import { MediaAccessHost } from "@/components/sharehat/MediaAccessHost"
+import { ShareSheetHost } from "@/components/sharehat/ShareSheet"
+import { useKeyboardOpen } from "@/lib/useKeyboardOpen"
 import { ensureMediaAccess } from "@/lib/mediaAccess"
 import { Conversation, type Filter } from "@/components/sharehat/Conversation"
 import { Composer, DropZone } from "@/components/sharehat/Composer"
@@ -89,6 +91,7 @@ export default function AppPage() {
   const [view, setView] = useState<View>("connect")
   const [filter, setFilter] = useState<Filter>("all")
   const [scanOpen, setScanOpen] = useState(false)
+  const keyboardOpen = useKeyboardOpen()
   const [endOpen, setEndOpen] = useState(false)
   const [howOpen, setHowOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -232,7 +235,7 @@ export default function AppPage() {
           </DropZone>
 
           {/* Mobile tab bar */}
-          <nav aria-label="Sections" className="pb-safe flex shrink-0 border-t bg-background px-2 pt-1.5 lg:hidden">
+          <nav aria-label="Sections" className={cn("pb-safe flex shrink-0 border-t bg-background px-2 pt-1.5 lg:hidden", keyboardOpen && "hidden")}>
             {[
               { l: "Connect", i: LinkIcon, on: view === "connect", f: () => go("connect") },
               { l: "Chat", i: MessageSquareIcon, on: view === "chat" && filter !== "files", f: () => go("chat") },
@@ -255,6 +258,7 @@ export default function AppPage() {
       </div>
 
       <MediaAccessHost />
+      <ShareSheetHost />
       <QrScanner open={scanOpen} onOpenChange={setScanOpen} onCode={(c) => engine.join(c)} onTypeInstead={() => setView("connect")} />
       <EndSessionDialog open={endOpen} onOpenChange={setEndOpen} onConfirm={() => engine.endSession()} unsaved={engine.unsavedFiles()} connected={state.status === "connected"} mode={state.group ? (state.role === "host" ? "group-host" : "group-member") : "pair"} />
       <HowItWorksDialog open={howOpen} onOpenChange={setHowOpen} />

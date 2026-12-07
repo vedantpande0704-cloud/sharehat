@@ -7,7 +7,13 @@ import { Button } from "@/components/ui/button"
 export function QrScanner({ open, onOpenChange, onCode, onTypeInstead }: { open: boolean; onOpenChange: (o: boolean) => void; onCode: (code: string) => void; onTypeInstead?: () => void }) {
   const id = useId().replace(/:/g, "")
   const [blocked, setBlocked] = useState(false)
-  const scanner = useRef<{ stop: () => Promise<void> } | null>(null)
+  const scanner = useRef<{ stop: () => Promise<void>; isScanning: boolean } | null>(null)
+  // Keep the latest callbacks in refs: the app re-renders every second (room timer), and restarting
+  // the camera on each render meant it never stayed on long enough to read a code.
+  const onCodeRef = useRef(onCode)
+  const onOpenChangeRef = useRef(onOpenChange)
+  onCodeRef.current = onCode
+  onOpenChangeRef.current = onOpenChange
 
   useEffect(() => {
     if (!open) return
@@ -31,22 +37,27 @@ export function QrScanner({ open, onOpenChange, onCode, onTypeInstead }: { open:
             } catch {
               /* plain code */
             }
-            qr.stop().catch(() => {})
-            onOpenChange(false)
-            onCode(code)
+            if (cancelled) return
+            cancelled = true
+            if (qr.isScanning) qr.stop().catch(() => {})
+            onOpenChangeRef.current(false)
+            onCodeRef.current(code)
           },
           () => {}
         )
+        if (cancelled && qr.isScanning) qr.stop().catch(() => {}) // closed while the camera was starting
       } catch {
         if (!cancelled) setBlocked(true)
       }
     })()
     return () => {
       cancelled = true
-      scanner.current?.stop().catch(() => {})
+      const qr = scanner.current
       scanner.current = null
+      if (qr?.isScanning) qr.stop().catch(() => {})
+      else if (qr) setTimeout(() => qr.isScanning && qr.stop().catch(() => {}), 800) // still starting: stop once it's up
     }
-  }, [open, id, onCode, onOpenChange])
+  }, [open, id])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

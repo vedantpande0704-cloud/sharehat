@@ -12,20 +12,13 @@ import { JoinForm, joinErrorCopy } from "./JoinForm"
 import { Composer } from "./Composer"
 import type { SessionState, ShareHatSession, TextItem } from "@/session/engine"
 import { copyText } from "@/lib/clipboard"
+import { shareLink } from "./ShareSheet"
 import { cn } from "@/lib/utils"
 
 export async function shareInvite(engine: ShareHatSession) {
   const url = engine.inviteUrl()
   if (!url) return
-  if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
-    try {
-      await navigator.share({ title: "ShareHat", text: `Join my ShareHat session: ${engine.state.roomCode}`, url })
-      return
-    } catch {
-      /* dismissed */
-    }
-  }
-  if (await copyText(url)) toast("Invite link copied", { description: url })
+  await shareLink(url, `Join my ShareHat session: ${engine.state.roomCode}`)
 }
 
 /** Before pairing: one screen. Your code + QR on top, "have a code?" right under it. No switching. */
@@ -152,13 +145,9 @@ function CopyInviteButton({ engine, disabled, mobile }: { engine: ShareHatSessio
   const go = async () => {
     const url = engine.inviteUrl()
     if (!url) return
-    if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
-      try {
-        await navigator.share({ title: "ShareHat", text: `Join my ShareHat: ${engine.state.roomCode}`, url })
-        return
-      } catch {
-        /* dismissed */
-      }
+    if (window.matchMedia("(pointer: coarse)").matches) {
+      await shareLink(url, `Join my ShareHat: ${engine.state.roomCode}`)
+      return
     }
     if (await copyText(url)) {
       setDone(true)
