@@ -36,8 +36,9 @@ html = html
   .replace(/<title>[\s\S]*?<\/title>\s*/, '')
   .replace(/<meta name="description"[^>]*>\s*/, '')
   .replace(/<link rel="canonical"[^>]*>\s*/, '')
+  .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>\s*/g, '')
   .replace('</head>', `    ${head}\n  </head>`)
-  .replace('<div id="root"></div>', `<div id="root">${render()}</div>`)
+  .replace(/<div id="root">[\s\S]*?<\/main><\/div>|<div id="root"><\/div>/, () => `<div id="root">${render()}</div>`)
 
 writeFileSync(path.join(root, 'dist/web/about.html'), html)
 rmSync(path.join(root, 'dist/ssr'), { recursive: true, force: true })

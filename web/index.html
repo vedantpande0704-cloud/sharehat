@@ -10,8 +10,8 @@
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/logo/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
-    <title>ShareHat — move anything between your devices</title>
-    <meta name="description" content="Pair two devices with a 6-character code or QR scan. Text and files go directly between them, encrypted, with nothing stored on a server." />
+    <title>ShareHat: Free file sharing between any devices. No app, no login</title>
+    <meta name="description" content="ShareHat is a free browser app that sends files, photos and text between any two devices with a 6-character code or QR. No app, no login, nothing stored." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ShareHat" />
     <meta property="og:title" content="ShareHat: send anything between your devices. No app. No login." />
@@ -26,9 +26,22 @@
     <meta name="twitter:description" content="Type a 6-character code or scan a QR. Files, photos, links and text go straight between devices, encrypted, nothing stored." />
     <meta name="twitter:image" content="https://sharehat.in/logo/og-about.png" />
     <link rel="canonical" href="https://sharehat.in/" />
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@graph":[
+      {"@type":"Organization","@id":"https://sharehat.in/#org","name":"ShareHat","url":"https://sharehat.in/","logo":"https://sharehat.in/logo/icon-512.png","email":"hello@sharehat.in","sameAs":["https://www.instagram.com/sharehat.in/","https://x.com/sharehatin"]},
+      {"@type":"WebSite","@id":"https://sharehat.in/#site","name":"ShareHat","url":"https://sharehat.in/","publisher":{"@id":"https://sharehat.in/#org"},"inLanguage":["en","hi"]},
+      {"@type":"WebApplication","name":"ShareHat","url":"https://sharehat.in/","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (web browser): iOS, Android, Windows, macOS, ChromeOS, Linux","browserRequirements":"Requires a modern browser with WebRTC","offers":{"@type":"Offer","price":"0","priceCurrency":"INR"},"publisher":{"@id":"https://sharehat.in/#org"},"description":"ShareHat is a free browser app that sends files, photos, links and text between any two devices with a 6-character code or QR scan. No app, no login, nothing stored."}
+    ]}
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><main style="font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;max-width:640px;margin:0 auto;padding:48px 24px;color:#111;line-height:1.6">
+      <h1 style="font-size:32px;line-height:1.15;margin:0 0 12px">ShareHat: send files between any devices. No app, no login.</h1>
+      <p>ShareHat is a free browser app that sends files, photos, links and text between any two devices. Open sharehat.in on both, type the 6-character code or scan the QR, and send. Files go directly between devices when possible, encrypted in transit, and nothing is stored on a server.</p>
+      <ul><li>Works on iPhone, Android, Windows, Mac, ChromeOS and Linux, in any modern browser</li><li>Up to 2 GB per file, folders, voice notes, polls and group rooms for up to 5 devices</li><li>Rooms close by themselves after 30 minutes</li><li>Available in English and Hindi</li></ul>
+      <p><a href="/about">About ShareHat</a> · <a href="/how-it-works">How it works</a> · <a href="/blog">Guides</a> · <a href="/blog/iphone-to-windows">iPhone to Windows without an app</a> · <a href="/privacy">Privacy</a></p>
+      <noscript><p>ShareHat needs JavaScript to connect your devices.</p></noscript>
+    </main></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
