@@ -14,7 +14,7 @@
 - Secrets: passwords or PINs that disappear 30 s or 1 min after opening; one-time codes (OTPs) shown as a Copy card
 - Reliability: interrupted transfers resume from where they stopped; automatic reconnect
 - Also: whole folders (zipped on the device), Save all as ZIP, installable as an app with Share-menu support, dark mode, English and Hindi
-- Extras: typing indicators, read receipts, copied/saved notices, random fruit-and-animal names
+- Extras: typing indicators, read receipts, copied/saved notices, random names with a Hat Squad character avatar
 
 ## Common questions
 - How to send a file from iPhone to Windows: open sharehat.in on the PC, scan the QR with the iPhone camera, attach the file and press Send.

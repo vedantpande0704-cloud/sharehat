@@ -1,9 +1,20 @@
 /**
- * Fun, temporary identities: "Mango Raccoon" with the raccoon avatar.
+ * Fun, temporary identities: "Mango Pim" with Pim from the Hat Squad as the avatar.
  * One per browser tab, kept for the tab's life so a reconnect keeps the same name.
  */
-export const ANIMALS = ["shiba", "raccoon", "ibex", "buffalo", "llama", "lion", "labrador", "fox", "bear", "pug", "gazelle", "panda"] as const
+// The Hat Squad. (The field is still called "animal" so older saved data keeps working.)
+export const ANIMALS = ["bop", "nubbin", "ollo", "fen", "pip", "zuzu", "wobb", "yumi", "sumo", "plim", "zib", "pim"] as const
 export type Animal = (typeof ANIMALS)[number]
+
+/** The animals ShareHat used before the Hat Squad, mapped to their new character. */
+const LEGACY: Record<string, Animal> = { shiba: "nubbin", raccoon: "bop", ibex: "fen", buffalo: "zuzu", llama: "sumo", lion: "pip", labrador: "plim", fox: "wobb", bear: "zib", pug: "yumi", gazelle: "ollo", panda: "pim" }
+const cap0 = (s: string) => s[0].toUpperCase() + s.slice(1)
+/** Upgrade a saved or received profile from an animal to its Hat Squad character, renaming "Kiwi Fox" to "Kiwi Wobb". */
+export function upgradeAnimal<T extends { name: string; animal: string }>(p: T): T {
+  const next = LEGACY[p.animal]
+  if (!next) return p
+  return { ...p, animal: next, name: p.name.replace(new RegExp(`\\b${p.animal}\\b`, "i"), cap0(next)) }
+}
 
 export const FRUITS = [
   { name: "Mango", bg: "#FFD98A" },
@@ -47,7 +58,7 @@ export function myProfile(): Profile {
   try {
     const saved = sessionStorage.getItem("sharehat.profile")
     if (saved) {
-      const p = JSON.parse(saved) as Profile
+      const p = upgradeAnimal(JSON.parse(saved) as Profile)
       if (ANIMALS.includes(p.animal) && p.name && p.bg) return (mine = p)
     }
   } catch {
@@ -68,7 +79,8 @@ export function sanitizeProfile(p: unknown): Profile | null {
   if (!p || typeof p !== "object") return null
   const o = p as Record<string, unknown>
   if (typeof o.name !== "string" || typeof o.animal !== "string" || typeof o.bg !== "string") return null
-  if (!ANIMALS.includes(o.animal as Animal)) return null
+  const up = upgradeAnimal({ name: o.name, animal: o.animal })
+  if (!ANIMALS.includes(up.animal as Animal)) return null
   if (!/^#[0-9a-f]{6}$/i.test(o.bg)) return null
-  return { name: o.name.replace(/[^\p{L}\p{N} '-]/gu, "").slice(0, 32) || "Friend", animal: o.animal as Animal, bg: o.bg }
+  return { name: up.name.replace(/[^\p{L}\p{N} '-]/gu, "").slice(0, 32) || "Friend", animal: up.animal as Animal, bg: o.bg }
 }

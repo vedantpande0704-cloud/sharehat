@@ -19,18 +19,18 @@ if (typeof window !== "undefined") gsap.registerPlugin(useGSAP, ScrollTrigger, M
 
 const p = (name: string, animal: Animal, bg: string): Profile => ({ name, animal, bg })
 const CAST = [
-  p("Mango Raccoon", "raccoon", "#FFD98A"),
-  p("Peach Ibex", "ibex", "#FFD5C2"),
-  p("Berry Lion", "lion", "#E2D3FF"),
-  p("Kiwi Pug", "pug", "#CFE9A8"),
-  p("Lime Fox", "fox", "#DDF3B8"),
-  p("Plum Panda", "panda", "#EBCDF2"),
-  p("Cherry Bear", "bear", "#FFCDD3"),
-  p("Melon Gazelle", "gazelle", "#CFF0DA"),
-  p("Papaya Shiba", "shiba", "#FFDFB5"),
-  p("Coconut Llama", "llama", "#EDE0CF"),
-  p("Blueberry Labrador", "labrador", "#D3E3FF"),
-  p("Lychee Buffalo", "buffalo", "#FCE1E8"),
+  p("Mango Bop", "bop", "#FFD98A"),
+  p("Peach Fen", "fen", "#FFD5C2"),
+  p("Berry Pip", "pip", "#E2D3FF"),
+  p("Kiwi Yumi", "yumi", "#CFE9A8"),
+  p("Lime Wobb", "wobb", "#DDF3B8"),
+  p("Plum Pim", "pim", "#EBCDF2"),
+  p("Cherry Zib", "zib", "#FFCDD3"),
+  p("Melon Ollo", "ollo", "#CFF0DA"),
+  p("Papaya Nubbin", "nubbin", "#FFDFB5"),
+  p("Coconut Sumo", "sumo", "#EDE0CF"),
+  p("Blueberry Plim", "plim", "#D3E3FF"),
+  p("Lychee Zuzu", "zuzu", "#FCE1E8"),
 ]
 const FILES = ["Report.pdf", "Pitch.pptx", "Budget.xlsx", "Photo.webp", "Logo.svg", "Clip.mov", "Song.mp3", "app.js", "data.json", "Archive.zip", "Notes.docx", "styles.css", "index.html", "query.sql", "feed.xml", "Main.java", "Setup.exe", "App.dmg", "Backup.rar", "readme.txt", "Selfie.png", "Video.mp4", "Meme.gif", "Scan.tiff"]
 
@@ -64,7 +64,7 @@ function HeroStage() {
             <div className="flex items-center gap-2 border-b pb-2">
               <Avatar profile={CAST[0]} size={22} />
               <div className="leading-tight">
-                <p className="text-[11px] font-semibold">Mango Raccoon</p>
+                <p className="text-[11px] font-semibold">Mango Bop</p>
                 <p className="text-[9px] font-medium text-lavender-foreground">typing…</p>
               </div>
               <span className="ml-auto rounded-full bg-mint px-2 py-0.5 text-[9px] font-semibold text-mint-foreground">Connected</span>
@@ -84,7 +84,7 @@ function HeroStage() {
         <div className="rounded-[30px] bg-[#111] p-1.5 shadow-[0_30px_60px_-24px_rgba(17,17,17,.45)]">
           <div className="flex aspect-[9/18] flex-col items-center gap-2 overflow-hidden rounded-[24px] bg-white p-2.5 pt-5">
             <Avatar profile={CAST[1]} size={34} />
-            <p className="text-[10px] font-semibold">Peach Ibex</p>
+            <p className="text-[10px] font-semibold">Peach Fen</p>
             <div className="tabular grid w-full grid-cols-3 gap-1">
               {"A3F7B2".split("").map((c, i) => (
                 <span key={i} className="flex h-6 items-center justify-center rounded-md bg-muted text-[11px] font-semibold">
@@ -383,12 +383,12 @@ export default function About() {
               </div>
               <div>
                 <h3 className="text-xl font-semibold tracking-tight">A fun alter ego, every time</h3>
-                <p className="mt-1 opacity-80">You’re “Mango Raccoon” today. No usernames, no profiles to set up.</p>
+                <p className="mt-1 opacity-80">You’re “Mango Bop” today. No usernames, no profiles to set up.</p>
               </div>
             </article>
             <article data-bento className="flex flex-col justify-between gap-6 rounded-[28px] bg-mint p-6 text-mint-foreground">
               <div className="flex items-center gap-3 rounded-2xl bg-white/70 p-3 text-sm font-medium">
-                <RefreshCwIcon className="size-4" /> Reconnecting to Peach Ibex…
+                <RefreshCwIcon className="size-4" /> Reconnecting to Peach Fen…
               </div>
               <div>
                 <h3 className="text-xl font-semibold tracking-tight">Reconnects itself</h3>
@@ -500,7 +500,7 @@ export default function About() {
                     <span key={e} className="rounded-full bg-white px-2 py-0.5 text-xs font-medium shadow-xs">{e}</span>
                   ))}
                 </span>
-                <span className="mt-2 flex items-center gap-1.5 rounded-full bg-white/70 px-3 py-1 text-xs font-medium"><BellRingIcon className="size-3.5" /> You nudged Peach Ibex</span>
+                <span className="mt-2 flex items-center gap-1.5 rounded-full bg-white/70 px-3 py-1 text-xs font-medium"><BellRingIcon className="size-3.5" /> You nudged Peach Fen</span>
               </div>
               <div>
                 <h3 className="text-xl font-semibold tracking-tight">Reactions and nudges</h3>
@@ -563,7 +563,7 @@ export default function About() {
         <section data-parade-wrap aria-label="ShareHat avatars" className="overflow-hidden py-10">
           <div data-reveal className="mb-8 px-5 text-center">
             <h2 className="text-[32px] leading-[1.05] font-semibold tracking-tight md:text-5xl">Meet the squad.</h2>
-            <p className="mt-3 text-muted-foreground">Every device gets a random fruit-and-animal name. Who will you be?</p>
+            <p className="mt-3 text-muted-foreground">Every device gets a random name and a Hat Squad character. Who will you be?</p>
           </div>
           <ul data-parade className="flex w-max gap-4 pl-[8vw]">
             {[...CAST, ...CAST.slice(0, 6)].map((c, i) => (

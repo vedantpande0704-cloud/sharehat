@@ -1,3 +1,4 @@
+import { upgradeAnimal } from "@/lib/identity"
 import type { Profile } from "@/lib/identity"
 
 /** A device you chose to remember, for one-tap connect next time. Kept only on this device. */
@@ -48,7 +49,7 @@ export async function mySide() {
 export function loadDevices(): KnownDevice[] {
   try {
     const list = JSON.parse(localStorage.getItem(LIST_KEY) || "[]")
-    return Array.isArray(list) ? list.filter((d) => d && typeof d.pairId === "string" && /^[a-f0-9]{32}$/.test(d.pairId)).slice(0, 20) : []
+    return Array.isArray(list) ? list.filter((d) => d && typeof d.pairId === "string" && /^[a-f0-9]{32}$/.test(d.pairId)).map((d) => (typeof d.animal === "string" && typeof d.name === "string" ? upgradeAnimal(d) : d)).slice(0, 20) : []
   } catch {
     return []
   }
