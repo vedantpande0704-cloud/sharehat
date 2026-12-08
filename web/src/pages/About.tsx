@@ -22,7 +22,7 @@ const CAST = [
   p("Mango Bop", "bop", "#FFD98A"),
   p("Peach Fen", "fen", "#FFD5C2"),
   p("Berry Pip", "pip", "#E2D3FF"),
-  p("Kiwi Yumi", "yumi", "#CFE9A8"),
+  p("Kiwi Kiko", "kiko", "#CFE9A8"),
   p("Lime Wobb", "wobb", "#DDF3B8"),
   p("Plum Pim", "pim", "#EBCDF2"),
   p("Cherry Zib", "zib", "#FFCDD3"),

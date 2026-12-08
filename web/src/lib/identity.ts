@@ -3,11 +3,11 @@
  * One per browser tab, kept for the tab's life so a reconnect keeps the same name.
  */
 // The Hat Squad. (The field is still called "animal" so older saved data keeps working.)
-export const ANIMALS = ["bop", "nubbin", "ollo", "fen", "pip", "zuzu", "wobb", "yumi", "sumo", "plim", "zib", "pim"] as const
+export const ANIMALS = ["bop", "nubbin", "ollo", "fen", "pip", "zuzu", "wobb", "kiko", "sumo", "plim", "zib", "pim"] as const
 export type Animal = (typeof ANIMALS)[number]
 
 /** The animals ShareHat used before the Hat Squad, mapped to their new character. */
-const LEGACY: Record<string, Animal> = { shiba: "nubbin", raccoon: "bop", ibex: "fen", buffalo: "zuzu", llama: "sumo", lion: "pip", labrador: "plim", fox: "wobb", bear: "zib", pug: "yumi", gazelle: "ollo", panda: "pim" }
+const LEGACY: Record<string, Animal> = { shiba: "nubbin", raccoon: "bop", ibex: "fen", buffalo: "zuzu", llama: "sumo", lion: "pip", labrador: "plim", fox: "wobb", bear: "zib", pug: "kiko", gazelle: "ollo", panda: "pim", yumi: "kiko" }
 const cap0 = (s: string) => s[0].toUpperCase() + s.slice(1)
 /** Upgrade a saved or received profile from an animal to its Hat Squad character, renaming "Kiwi Fox" to "Kiwi Wobb". */
 export function upgradeAnimal<T extends { name: string; animal: string }>(p: T): T {
