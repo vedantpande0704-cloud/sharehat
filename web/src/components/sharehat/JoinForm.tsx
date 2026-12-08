@@ -7,14 +7,29 @@ import type { JoinErrorReason } from "@/session/engine"
 import { cn } from "@/lib/utils"
 
 export const joinErrorCopy: Record<JoinErrorReason, { title: string; body: string }> = {
-  invalid: { title: "That code doesn’t look right", body: "Codes are 6 letters (A–F) and numbers. Check for a typo." },
-  "not-found": { title: "No room has this code", body: "Check it against the other screen. The code changes if they tap New code." },
+  invalid: { title: "That code doesn’t look right", body: "Codes are 6 characters: numbers and the letters A to F. Check for a typo." },
+  "not-found": { title: "No room has this code", body: "Check each character against the other screen. If they tapped New code or refreshed, the code changed." },
+  away: { title: "The other device isn’t connected", body: "Ask them to open ShareHat and keep it on screen, then try again." },
   expired: { title: "This room has closed", body: "Rooms close 30 minutes after they’re created, and everything in them is gone." },
   ended: { title: "That session has ended", body: "The other device ended it. Ask them for a new code." },
   full: { title: "This room is full", body: "It already has as many devices as it can take. Ask for a fresh code, or start your own session." },
   "own-room": { title: "That’s your own code", body: "Enter the code shown on the other device." },
   "rate-limited": { title: "Too many attempts", body: "Wait a few seconds, then try again." },
   locked: { title: "This group is locked", body: "The person who made it has stopped new people joining. Ask them to unlock it." },
+}
+
+/** Codes are hex (0-9, A-F). Turn look-alike letters into the digit they resemble and drop anything else. */
+export function normalizeCode(raw: string) {
+  const fromLink = raw.match(/[?&]room=([A-Za-z0-9]+)/) // a pasted invite link
+  return (fromLink ? fromLink[1] : raw)
+    .toUpperCase()
+    .replace(/[OQ]/g, "0")
+    .replace(/[IL]/g, "1")
+    .replace(/Z/g, "2")
+    .replace(/S/g, "5")
+    .replace(/G/g, "6")
+    .replace(/[^0-9A-F]/g, "")
+    .slice(0, 6)
 }
 
 export function JoinForm({
@@ -52,8 +67,11 @@ export function JoinForm({
           id={id}
           value={code}
           onChange={(e) => {
-            setCode(e.target.value.replace(/[^a-z0-9]/gi, "").toUpperCase().slice(0, 10))
+            const next = normalizeCode(e.target.value)
+            setCode(next)
             onEdit?.()
+            // Six characters is a whole code: join straight away, no extra tap.
+            if (next.length === 6 && code.length < 6 && !busy) onJoin(next)
           }}
           placeholder="••••••"
           autoComplete="off"
@@ -77,7 +95,7 @@ export function JoinForm({
         </p>
       ) : bare ? null : (
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-          Not case-sensitive.
+          Not case-sensitive. It joins as soon as all 6 characters are in.
         </p>
       )}
       {onScan && (

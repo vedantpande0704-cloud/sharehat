@@ -38,7 +38,7 @@ export type Status =
   | "failed" // 30 s passed without a channel
   | "ended"
 
-export type JoinErrorReason = "invalid" | "not-found" | "expired" | "ended" | "full" | "own-room" | "rate-limited" | "locked"
+export type JoinErrorReason = "invalid" | "not-found" | "away" | "expired" | "ended" | "full" | "own-room" | "rate-limited" | "locked"
 export type EndReason = "you-ended" | "ended-by-peer" | "host-left" | "expired" | "removed"
 
 export interface TextItem {

@@ -343,7 +343,8 @@ io.on('connection', (socket) => {
     stats.event('join-attempt');
     if (!rawCode || typeof rawCode !== 'string') return fail('invalid');
 
-    const code = rawCode.trim().toUpperCase().substring(0, ROOM_CODE_MAX);
+    // Codes are hex (0-9, A-F): any letter outside that is a look-alike typo (O for 0, I/L for 1, ...).
+    const code = rawCode.trim().toUpperCase().replace(/[OQ]/g, '0').replace(/[IL]/g, '1').replace(/Z/g, '2').replace(/S/g, '5').replace(/G/g, '6').replace(/[^A-Z0-9]/g, '').substring(0, ROOM_CODE_MAX);
     if (!ROOM_CODE_REGEX.test(code)) return fail('invalid', code);
 
     // IP-based Rate limit on join attempts
@@ -370,7 +371,7 @@ io.on('connection', (socket) => {
     }
     if (room.peerId)               return fail('full', code);     // 2-device cap
     if (socket.id === room.hostId) return fail('own-room', code); // Can't join your own room
-    if (!room.hostId && !room.group) return fail('not-found', code); // host is away
+    if (!room.hostId && !room.group) return fail('away', code); // host's device dropped off (screen locked, tab closed)
 
     room.peerId = socket.id;
     room.peerToken = crypto.randomBytes(16).toString('hex');
