@@ -18,6 +18,7 @@ import {
   ShieldIcon,
   LanguagesIcon,
   XIcon,
+  SnowflakeIcon,
   type LucideIcon,
  BookOpenIcon } from "lucide-react"
 import { AnimatePresence, animate, motion } from "motion/react"
@@ -36,6 +37,8 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from 
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Logo, LogoMark } from "@/components/sharehat/Logo"
 import { StatusPill } from "@/components/sharehat/StatusPill"
+import { Snowfall } from "@/components/sharehat/Snowfall"
+import { isWinter, setWinter, subscribeWinter } from "@/lib/winter"
 import { SessionTimer } from "@/components/sharehat/SessionTimer"
 import { QrScanner } from "@/components/sharehat/QrScanner"
 import { MediaAccessHost } from "@/components/sharehat/MediaAccessHost"
@@ -78,6 +81,7 @@ function LangToggle({ className }: { className?: string }) {
 }
 
 export default function AppPage() {
+  const winter = useSyncExternalStore(subscribeWinter, isWinter, () => false)
   const lang = useSyncExternalStore(subscribeLang, getLang, () => "en" as const)
   useEffect(() => {
     if (lang === "hi") (startTranslating(), track("hindi", { once: true }))
@@ -178,6 +182,7 @@ export default function AppPage() {
 
   return (
     <div className="h-dvh bg-shell">
+      {winter && <Snowfall />}
       <div className="flex h-dvh">
         {/* Desktop sidebar */}
         {collapsed ? (
@@ -205,6 +210,20 @@ export default function AppPage() {
               <span className="hidden font-medium text-foreground lg:inline">{view === "connect" ? "Connect" : "Chat & files"}</span>
             </div>
             <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={winter ? "Turn off winter theme" : "Turn on winter theme"}
+                aria-pressed={winter}
+                title={winter ? "Winter theme on" : "Winter theme"}
+                onClick={() => {
+                  setWinter(!winter)
+                  if (!winter) track("winter-theme", { once: true })
+                }}
+                className={cn("rounded-full", winter && "bg-sky text-sky-foreground hover:bg-sky")}
+              >
+                <SnowflakeIcon className="size-[18px]" />
+              </Button>
               <StatusPill state={state} compact={false} className="max-sm:hidden" />
               <StatusPill state={state} compact className="sm:hidden" />
               <Sheet open={menuOpen} onOpenChange={setMenuOpen}>

@@ -232,3 +232,29 @@ html.theme-dark .border-background { border-color: var(--background); }
 .logo-mark-dark { display: none; }
 html.theme-dark .logo-mark-light { display: none; }
 html.theme-dark .logo-mark-dark { display: block; }
+
+/* ── Winter theme (toggle in the app's top bar) ─────────────────────────── */
+html.theme-winter {
+  --page: #dfe7ef;
+  --shell-top: #cfe0f1;
+  --shell-mid: #e4edf6;
+  --shell-bottom: #eff3f8;
+  --secondary: #eef3f8;
+  --muted: #f0f4f8;
+  --accent: #eaf1f8;
+  --border: #e3eaf1;
+  --sky: #dcecfb;
+  --sky-foreground: #1d4f7a;
+}
+html.theme-winter.theme-dark {
+  --page: #0b1018;
+  --shell-top: #12233a;
+  --shell-mid: #121a26;
+  --shell-bottom: #141820;
+  --secondary: #1d2532;
+  --muted: #1a212c;
+  --accent: #1d2532;
+  --border: #283242;
+  --sky: #17324f;
+  --sky-foreground: #c4e2ff;
+}
