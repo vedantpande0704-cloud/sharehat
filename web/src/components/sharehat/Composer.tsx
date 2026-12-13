@@ -120,7 +120,8 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
   return (
     <form
       ref={formRef}
-      className={cn("flex flex-col gap-1.5 rounded-[26px] p-1.5 transition-[background-color,box-shadow] duration-300 focus-within:shadow-[0_0_0_3px_rgba(17,17,17,.08)]", secret ? "bg-[#111] text-white" : "bg-muted", className)}
+      data-snowcap=""
+      className={cn("relative flex flex-col gap-1.5 rounded-[26px] p-1.5 transition-[background-color,box-shadow] duration-300 focus-within:shadow-[0_0_0_3px_rgba(17,17,17,.08)]", secret ? "bg-[#111] text-white" : "bg-muted", className)}
       onSubmit={(e) => {
         e.preventDefault()
         send(false)

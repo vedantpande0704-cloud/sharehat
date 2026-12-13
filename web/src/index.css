@@ -258,3 +258,51 @@ html.theme-winter.theme-dark {
   --sky: #17324f;
   --sky-foreground: #c4e2ff;
 }
+
+/* Snow caps on the message box and buttons (winter theme) */
+html.theme-winter {
+  --snow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='12' viewBox='0 0 46 12'%3E%3Cpath fill='%23fbfdff' d='M0 12V6.5C3 3 8 2.4 12 5.2 16 .8 23 0 28 3.6 32 1 38 1.6 41 4.6 43 3.3 45 4 46 6.5V12Z'/%3E%3C/svg%3E");
+}
+html.theme-winter [data-slot="button"]:is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-white"], [class~="border"], [class~="bg-rose"]):not([class~="absolute"]):not([class~="fixed"]),
+html.theme-winter [data-snowcap] {
+  position: relative;
+}
+html.theme-winter [data-slot="button"]:is([class~="bg-primary"], [class~="bg-secondary"], [class~="bg-white"], [class~="border"], [class~="bg-rose"])::before,
+html.theme-winter [data-snowcap]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 14%;
+  right: 14%;
+  top: -6px;
+  height: 11px;
+  background: var(--snow) repeat-x left bottom / 26px 11px;
+  border-radius: 999px 999px 3px 3px;
+  filter: drop-shadow(0 -0.75px 0 rgba(95, 135, 175, 0.55)) drop-shadow(0 1.5px 1px rgba(40, 70, 100, 0.28));
+  pointer-events: none;
+  transform-origin: bottom;
+  animation: snow-settle 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+html.theme-winter [data-snowcap]::before {
+  left: 22px;
+  right: 22px;
+  top: -9px;
+  height: 15px;
+  background-size: 38px 15px;
+}
+html.theme-winter.theme-dark [data-slot="button"]::before,
+html.theme-winter.theme-dark [data-snowcap]::before {
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5));
+}
+@keyframes snow-settle {
+  from {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.theme-winter [data-slot="button"]::before,
+  html.theme-winter [data-snowcap]::before {
+    animation: none;
+  }
+}
