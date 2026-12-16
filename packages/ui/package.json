@@ -1,0 +1,35 @@
+{
+  "name": "@sharehat/ui",
+  "version": "0.1.0",
+  "description": "ShareHat design system: tokens, Tailwind v4 theme and React components shared by ShareHat and its sister products.",
+  "type": "module",
+  "sideEffects": ["**/*.css"],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./css/tokens.css": "./css/tokens.css",
+    "./css/theme.css": "./css/theme.css",
+    "./css/themes/*": "./css/themes/*",
+    "./tokens.json": "./tokens/tokens.json"
+  },
+  "files": ["dist", "css", "tokens", "README.md"],
+  "scripts": {
+    "tokens": "node scripts/build-tokens.mjs",
+    "build": "node scripts/build-tokens.mjs && tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18",
+    "tailwindcss": ">=4"
+  },
+  "dependencies": {
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.88.0",
+    "motion": "^15.0.1",
+    "radix-ui": "^1.8.2",
+    "sonner": "^2.0.8",
+    "tailwind-merge": "^3.7.3"
+  }
+}
