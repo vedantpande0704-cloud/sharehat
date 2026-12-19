@@ -14,6 +14,8 @@ import type { SessionState, ShareHatSession, TextItem } from "@/session/engine"
 import { copyText } from "@/lib/clipboard"
 import { shareLink } from "./ShareSheet"
 import { cn } from "@/lib/utils"
+import { IS_STATIC } from "@/lib/config"
+import { Link } from "react-router-dom"
 
 export async function shareInvite(engine: ShareHatSession) {
   const url = engine.inviteUrl()
@@ -111,7 +113,8 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Connect a device</h1>
+        {/* The page's H1 is the "About ShareHat" heading below, so search engines read what the page is about. */}
+        <h2 className="text-2xl font-semibold tracking-tight">Connect a device</h2>
         <p className="text-sm text-muted-foreground">Open ShareHat on the other device. No app needed.</p>
       </div>
       {state.devices.length > 0 && !group && state.role === "host" && <MyDevices state={state} engine={engine} />}
@@ -134,7 +137,43 @@ export function PairingPanel({ state, engine, onScan, mobile }: { state: Session
         {!mobile && <QrCode value={engine.inviteUrl()} className="w-full max-w-[200px] flex-[0_0_200px] max-md:mx-auto" />}
       </section>
       <p className="text-center text-xs text-muted-foreground">Encrypted in transit · Nothing stored · Room closes in 30 minutes</p>
+      {!IS_STATIC && <AboutShareHat />}
     </div>
+  )
+}
+
+const FACTS = [
+  ["Direct when possible", "Files go straight between your devices when the network allows, encrypted in transit.", "bg-mint text-mint-foreground"],
+  ["Up to 2 GB per file", "Send photos, videos, documents and text, from any phone, tablet or computer.", "bg-lavender text-lavender-foreground"],
+  ["Gone in 30 minutes", "Rooms close on their own. Nothing is stored on a server.", "bg-peach text-peach-foreground"],
+] as const
+
+/** A short, plain explanation under the app, for people who scroll and for search engines. */
+function AboutShareHat() {
+  return (
+    <section aria-labelledby="about-sharehat" className="mt-10 border-t pt-8 pb-4">
+      <h1 id="about-sharehat" className="text-xl font-semibold tracking-tight md:text-2xl">
+        Free file sharing between any devices
+      </h1>
+      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground md:text-[15px]">
+        ShareHat sends files, photos, links and text between your phone, laptop and tablet, right in the browser. Open sharehat.in on both devices, scan the QR or type the
+        6-character code, and send. No app, no login.
+      </p>
+      <ul className="mt-5 grid gap-3 sm:grid-cols-3">
+        {FACTS.map(([t, d, c]) => (
+          <li key={t} className={cn("rounded-2xl p-4", c)}>
+            <p className="text-sm font-semibold">{t}</p>
+            <p className="mt-1 text-[13px] leading-snug opacity-80">{d}</p>
+          </li>
+        ))}
+      </ul>
+      <nav aria-label="Learn more" className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        <Link to="/how-it-works" className="underline-offset-4 hover:underline">How it works</Link>
+        <a href="/blog/iphone-to-windows" className="underline-offset-4 hover:underline">Send files from iPhone to Windows</a>
+        <a href="/blog/" className="underline-offset-4 hover:underline">All guides</a>
+        <Link to="/extension" className="underline-offset-4 hover:underline">Chrome extension</Link>
+      </nav>
+    </section>
   )
 }
 
