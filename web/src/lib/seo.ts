@@ -1,7 +1,7 @@
 /** Titles and descriptions for the info pages. Used by the prerender (head tags) and by SiteLayout (tab title). */
 export const SITE = "https://sharehat.in"
 
-export const HOME_TITLE = "ShareHat: Free file sharing between any devices. No app, no login"
+export const HOME_TITLE = "ShareHat: Share files between any devices, no app, no login"
 
 export type PageSeo = { title: string; description: string; path: string; noindex?: boolean }
 
@@ -14,7 +14,7 @@ export const PAGE_SEO: Record<string, PageSeo> = {
   },
   "/extension": {
     path: "/extension",
-    title: "ShareHat Chrome extension: send text, links and pages to your phone",
+    title: "ShareHat Chrome extension: send links and text to your phone",
     description:
       "Add the free ShareHat extension to Chrome, Edge or Brave, pair it with your phone, then right-click any text, link or page to send it. No account needed.",
   },
