@@ -12,14 +12,24 @@ import "./index.css"
 // Static HTML build uses #/routes so pages work from a file or any simple server.
 const Router = IS_STATIC ? HashRouter : BrowserRouter
 
-const loadAbout = () => import("@/pages/About")
-// /about arrives prerendered: load it before the first render so the page never flashes blank.
-let About: React.ComponentType = lazy(loadAbout)
-const onAbout = !IS_STATIC && /^\/about\/?$/.test(location.pathname)
-const HowItWorks = lazy(() => import("@/pages/HowItWorks"))
-const Legal = lazy(() => import("@/pages/Legal"))
-const ExtensionPage = lazy(() => import("@/pages/ExtensionPage"))
-const NotFound = lazy(() => import("@/pages/NotFound"))
+// Info pages arrive prerendered: load the open page's code before the first render so it never flashes blank.
+const loaders = {
+  about: () => import("@/pages/About"),
+  how: () => import("@/pages/HowItWorks"),
+  legal: () => import("@/pages/Legal"),
+  ext: () => import("@/pages/ExtensionPage"),
+  notFound: () => import("@/pages/NotFound"),
+}
+type Key = keyof typeof loaders
+const pages = Object.fromEntries(Object.entries(loaders).map(([k, l]) => [k, lazy(l)])) as unknown as Record<Key, React.ComponentType<any>>
+const route = location.pathname.replace(/\/+$/, "") || "/"
+const KNOWN: Record<string, Key> = { "/about": "about", "/how-it-works": "how", "/privacy": "legal", "/terms": "legal", "/extension": "ext" }
+const current: Key | undefined = IS_STATIC ? undefined : KNOWN[route] ?? (route === "/" || route === "/app" ? undefined : "notFound")
+const About = (p: object) => <pages.about {...p} />
+const HowItWorks = (p: object) => <pages.how {...p} />
+const Legal = (p: { doc: "privacy" | "terms" }) => <pages.legal {...p} />
+const ExtensionPage = (p: object) => <pages.ext {...p} />
+const NotFound = (p: object) => <pages.notFound {...p} />
 
 function boot() {
 createRoot(document.getElementById("root")!).render(
@@ -46,5 +56,5 @@ createRoot(document.getElementById("root")!).render(
 }
 
 if (!IS_STATIC) registerServiceWorker()
-if (onAbout) loadAbout().then((m) => ((About = m.default), boot()), boot)
+if (current) loaders[current]().then((m) => ((pages[current] = m.default), boot()), boot)
 else boot()

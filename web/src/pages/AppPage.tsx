@@ -28,6 +28,7 @@ import { askNotifications, useAttention } from "@/lib/attention"
 import { takeSharedItems } from "@/lib/shareInbox"
 import { saveAllAsZip } from "@/lib/zip"
 import { track } from "@/lib/track"
+import { HOME_TITLE } from "@/lib/seo"
 import { toast } from "sonner"
 import { Shape } from "@/components/sharehat/Shapes"
 import { Switch } from "@/components/ui/switch"
@@ -152,7 +153,8 @@ export default function AppPage() {
   }, [state.status])
 
   useEffect(() => {
-    document.title = state.status === "connected" ? `Connected · ShareHat` : state.roomCode ? `${formatCode(state.roomCode)} · ShareHat` : "ShareHat"
+    // The full title stays until a device connects, so search engines that run the app keep it.
+    document.title = state.status === "connected" ? `Connected · ShareHat` : HOME_TITLE
   }, [state.status, state.roomCode])
 
   const fileCount = state.status === "ended" ? 0 : state.items.filter((i) => i.kind === "file").length

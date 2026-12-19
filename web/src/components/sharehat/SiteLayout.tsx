@@ -2,13 +2,16 @@ import { useEffect } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { Logo } from "./Logo"
+import { PAGE_SEO } from "@/lib/seo"
 
 /** Header + footer for the marketing and info pages. */
 export function SiteLayout({ children, title }: { children: React.ReactNode; title?: string }) {
   const { search, pathname } = useLocation()
   useEffect(() => {
-    document.title = title ? `${title} · ShareHat` : "ShareHat — move anything between your devices"
-  }, [title])
+    // Keep the tab title the same as the prerendered <title>, so Google sees one title per page.
+    const seo = PAGE_SEO[pathname.replace(/\/+$/, "") || "/"]
+    document.title = seo?.title ?? (title ? `${title} · ShareHat` : "ShareHat — move anything between your devices")
+  }, [title, pathname])
   // Sections are addressed with ?s=id (not #id) so links also work in the static build's hash router.
   useEffect(() => {
     const id = new URLSearchParams(search).get("s")

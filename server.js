@@ -625,15 +625,32 @@ io.on('connection', (socket) => {
 });
 
 // ── LANDING PAGE (prerendered HTML for search and answer engines) ───────────
-app.get(['/about', '/about/'], (req, res, next) => {
-  res.sendFile(path.join(WEB_DIST, 'about.html'), (err) => err && next());
+// Each info page has its own prerendered file with its own title and canonical.
+const PRERENDERED = {
+  '/about': 'about.html',
+  '/how-it-works': 'how-it-works.html',
+  '/extension': 'extension.html',
+  '/privacy': 'privacy.html',
+  '/terms': 'terms.html',
+};
+const APP_ROUTES = new Set(['/', '/app']);
+
+// ── SPA ROUTES AND 404 ────────────────────────────────────────────────────────
+// Known routes load the app (prerendered where we have it). Anything else gets a real 404,
+// so mistyped addresses don't become indexable copies of the homepage.
+app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res, next) => {
+  if (path.extname(req.path)) return next();
+  const route = req.path.replace(/\/+$/, '') || '/';
+  const file = PRERENDERED[route];
+  if (file) return res.sendFile(path.join(WEB_DIST, file), (err) => err && next());
+  if (APP_ROUTES.has(route)) return res.sendFile(path.join(WEB_DIST, 'index.html'), (err) => err && next());
+  res.status(404).sendFile(path.join(WEB_DIST, '404.html'), (err) => err && res.status(404).end());
 });
 
-// ── SPA FALLBACK ──────────────────────────────────────────────────────────────
-// Client-side routes (/app, /privacy, …) all load the React app.
-app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res, next) => {
-  if (req.method !== 'GET' || path.extname(req.path)) return next();
-  res.sendFile(path.join(WEB_DIST, 'index.html'), (err) => err && next());
+// Missing files (e.g. /.well-known/anything, /old.png) also get the 404 page.
+app.use((req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return res.status(404).end();
+  res.status(404).sendFile(path.join(WEB_DIST, '404.html'), (err) => err && res.status(404).end());
 });
 
 // ── START ─────────────────────────────────────────────────────────────────────
