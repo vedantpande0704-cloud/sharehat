@@ -8,7 +8,7 @@ export const PAGE_URL = `${SITE}/about`
 export const SEO = {
   title: "ShareHat: Send files from phone to laptop, no app, no login",
   description:
-    "Free, browser-based file sharing between any two devices. Scan a QR or type a 6-character code to send files up to 2 GB, photos, links and text from iPhone or Android to Windows, Mac or Chromebook. Group rooms for up to 5, voice notes, self-destructing passwords. Encrypted, nothing stored.",
+    "Free file sharing between any two devices, right in the browser. Scan a QR or type a code to send files up to 2 GB from iPhone or Android to Windows or Mac.",
 }
 
 /** One-sentence definition: the line AI answer engines quote. */

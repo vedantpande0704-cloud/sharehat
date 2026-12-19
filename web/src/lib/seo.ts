@@ -10,7 +10,7 @@ export const PAGE_SEO: Record<string, PageSeo> = {
     path: "/how-it-works",
     title: "How ShareHat works: share files between devices with a code",
     description:
-      "Open ShareHat on two devices, scan the QR or type the 6-character code, and send files up to 2 GB. They go directly between devices when possible, encrypted in transit. No app, no account.",
+      "Open ShareHat on two devices, scan the QR or type the 6-character code, and send files up to 2 GB. Encrypted in transit. No app, no account.",
   },
   "/extension": {
     path: "/extension",
