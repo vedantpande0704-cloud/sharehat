@@ -29,6 +29,7 @@ import { takeSharedItems } from "@/lib/shareInbox"
 import { saveAllAsZip } from "@/lib/zip"
 import { track } from "@/lib/track"
 import { HOME_TITLE } from "@/lib/seo"
+import { useWakeLock } from "@/lib/wakeLock"
 import { toast } from "sonner"
 import { Shape } from "@/components/sharehat/Shapes"
 import { Switch } from "@/components/ui/switch"
@@ -158,6 +159,8 @@ export default function AppPage() {
   }, [state.status, state.roomCode])
 
   const fileCount = state.status === "ended" ? 0 : state.items.filter((i) => i.kind === "file").length
+  // Keep the phone awake while anything is sending, receiving or waiting to send.
+  useWakeLock(state.status !== "ended" && state.items.some((i) => i.kind === "file" && (i.state === "sending" || i.state === "receiving" || i.state === "queued")))
   const canEnd = !!state.roomCode && !["ended", "starting"].includes(state.status)
   const go = (v: View, f: Filter = "all") => {
     setView(v)

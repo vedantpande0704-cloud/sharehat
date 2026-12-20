@@ -233,7 +233,11 @@ interface GroupLink {
 }
 interface IncomingTransfer {
   id: string
+  /** Chunks since the last flush; flushed into `parts` every few MB. */
   chunks: ArrayBuffer[]
+  /** Finished pieces of the file. Blobs live outside the JS heap and the browser can keep them on disk. */
+  parts: Blob[]
+  pending: number
   received: number
   size: number
   name: string
@@ -242,6 +246,26 @@ interface IncomingTransfer {
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10)
+
+/** Move received chunks into a Blob every 8 MB, so a big file never sits in memory as one huge pile of buffers. */
+const FLUSH_BYTES = 8 * 1024 * 1024
+function addChunk(t: IncomingTransfer, chunk: ArrayBuffer) {
+  t.chunks.push(chunk)
+  t.pending += chunk.byteLength
+  t.received += chunk.byteLength
+  if (t.pending >= FLUSH_BYTES) {
+    t.parts.push(new Blob(t.chunks))
+    t.chunks = []
+    t.pending = 0
+  }
+}
+function finishBlob(t: IncomingTransfer, type: string) {
+  const blob = new Blob([...t.parts, ...t.chunks], { type })
+  t.parts = []
+  t.chunks = []
+  t.pending = 0
+  return blob
+}
 
 export class ShareHatSession {
   private opts: EngineOptions
@@ -1099,8 +1123,14 @@ export class ShareHatSession {
   private startHeartbeat() {
     this.stopHeartbeat()
     this.lastSeen = Date.now()
+    let lastBuffered = 0
     this.heartbeat = setInterval(() => {
       if (this.dc?.readyState !== "open" || this.state.status !== "connected") return
+      // While we're sending, the other side may be too busy to answer pings quickly. Our send buffer
+      // draining means it is still taking data, so the link is alive.
+      const buffered = this.dc.bufferedAmount
+      if (this.sending && buffered < lastBuffered) this.lastSeen = Date.now()
+      lastBuffered = buffered
       try {
         this.dc.send(JSON.stringify({ type: "ping" }))
       } catch {
@@ -1262,7 +1292,7 @@ export class ShareHatSession {
           if (t.endSeen && t.received >= t.size) this.completeIncoming()
         }
       } else if (msg.type === "file-start") {
-        this.incoming = { id: String(msg.transferId), chunks: [], received: 0, size: Number(msg.size) || 0, name: String(msg.name || "file"), mime: String(msg.mimeType || ""), endSeen: false }
+        this.incoming = { id: String(msg.transferId), chunks: [], parts: [], pending: 0, received: 0, size: Number(msg.size) || 0, name: String(msg.name || "file"), mime: String(msg.mimeType || ""), endSeen: false }
         this.push({
           kind: "file",
           id: this.incoming.id,
@@ -1286,8 +1316,7 @@ export class ShareHatSession {
     }
     if (payload instanceof ArrayBuffer && this.incoming) {
       const t = this.incoming
-      t.chunks.push(payload)
-      t.received += payload.byteLength
+      addChunk(t, payload)
       this.emitProgress(t.id, t.received, t.size)
       if (t.endSeen && t.received >= t.size) this.completeIncoming()
     }
@@ -1298,7 +1327,7 @@ export class ShareHatSession {
     if (!t) return
     this.incoming = null
     track("file-done")
-    const url = URL.createObjectURL(new Blob(t.chunks, { type: safeMime(t.mime) }))
+    const url = URL.createObjectURL(finishBlob(t, safeMime(t.mime)))
     this.updateItem<FileItem>(t.id, { state: "done", bytes: t.size, url })
     const item = this.state.items.find((i) => i.id === t.id) as FileItem
     this.opts.onFileReceived?.(item)
@@ -1534,9 +1563,14 @@ export class ShareHatSession {
   }
   private startGroupHeartbeat() {
     if (this.gHeartbeat) clearInterval(this.gHeartbeat)
+    const lastBuffered = new Map<string, number>()
     this.gHeartbeat = setInterval(() => {
       for (const l of [...this.links.values()]) {
         if (l.dc?.readyState !== "open") continue
+        // A draining send buffer means this member is still taking our data (see startHeartbeat).
+        const buffered = l.dc.bufferedAmount
+        if (l.sending && buffered < (lastBuffered.get(l.id) ?? 0)) l.lastSeen = Date.now()
+        lastBuffered.set(l.id, buffered)
         try {
           l.dc.send(JSON.stringify({ type: "ping" }))
         } catch {
@@ -1559,8 +1593,7 @@ export class ShareHatSession {
     if (payload instanceof ArrayBuffer) {
       const t = link.incoming
       if (!t) return
-      t.chunks.push(payload)
-      t.received += payload.byteLength
+      addChunk(t, payload)
       this.emitProgress(t.id, t.received, t.size)
       if (t.endSeen && t.received >= t.size) this.gCompleteIncoming(link)
       return
@@ -1649,7 +1682,7 @@ export class ShareHatSession {
         this.set({ nudgedAt: Date.now() })
         return
       case "file-start": {
-        const t: IncomingTransfer = { id: String(msg.transferId).slice(0, 40), chunks: [], received: 0, size: Number(msg.size) || 0, name: String(msg.name || "file").slice(0, 200), mime: String(msg.mimeType || ""), endSeen: false }
+        const t: IncomingTransfer = { id: String(msg.transferId).slice(0, 40), chunks: [], parts: [], pending: 0, received: 0, size: Number(msg.size) || 0, name: String(msg.name || "file").slice(0, 200), mime: String(msg.mimeType || ""), endSeen: false }
         link.incoming = t
         return this.push({ kind: "file", id: t.id, dir: "in", name: t.name, size: t.size, mime: t.mime, ts: Date.now(), state: "receiving", bytes: 0, bytesPerSec: 0, from, fromProfile: member()?.profile ?? undefined })
       }
@@ -1671,7 +1704,7 @@ export class ShareHatSession {
     if (!t) return
     link.incoming = null
     track("file-done")
-    const url = URL.createObjectURL(new Blob(t.chunks, { type: safeMime(t.mime) }))
+    const url = URL.createObjectURL(finishBlob(t, safeMime(t.mime)))
     this.updateItem<FileItem>(t.id, { state: "done", bytes: t.size, url })
   }
 
