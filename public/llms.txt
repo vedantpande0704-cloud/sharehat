@@ -18,6 +18,9 @@
 
 ## Common questions
 - How to send a file from iPhone to Windows: open sharehat.in on the PC, scan the QR with the iPhone camera, attach the file and press Send.
+- How to send a file from Android to iPhone: open sharehat.in on both phones, type the iPhone's code into the Android phone, attach and send. Quick Share also works with AirDrop on some recent Android phones.
+- How to get a file onto a work or library PC: open sharehat.in on the PC and the phone; nothing is installed and no sign-in is needed.
+- How to move files from Mac to Windows: open sharehat.in on both computers for a one-off transfer; for regular transfers on one network, Mac file sharing (SMB) or LocalSend also work.
 - Different networks: works over the internet, so devices do not need the same Wi-Fi; some strict office or school networks block direct connections.
 
 ## Links
@@ -25,3 +28,8 @@
 - [Open the app](https://sharehat.in/)
 - [How it works](https://sharehat.in/how-it-works)
 - [Privacy](https://sharehat.in/privacy)
+- [Guides](https://sharehat.in/blog/)
+- [iPhone to Windows](https://sharehat.in/blog/iphone-to-windows)
+- [Android to iPhone](https://sharehat.in/blog/android-to-iphone)
+- [Phone to a work or library PC](https://sharehat.in/blog/phone-to-work-computer)
+- [Mac to Windows](https://sharehat.in/blog/mac-to-windows)

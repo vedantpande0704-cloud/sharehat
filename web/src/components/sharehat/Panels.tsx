@@ -169,7 +169,10 @@ function AboutShareHat() {
       </ul>
       <nav aria-label="Learn more" className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
         <Link to="/how-it-works" className="underline-offset-4 hover:underline">How it works</Link>
-        <a href="/blog/iphone-to-windows" className="underline-offset-4 hover:underline">Send files from iPhone to Windows</a>
+        <a href="/blog/iphone-to-windows" className="underline-offset-4 hover:underline">iPhone to Windows</a>
+        <a href="/blog/android-to-iphone" className="underline-offset-4 hover:underline">Android to iPhone</a>
+        <a href="/blog/phone-to-work-computer" className="underline-offset-4 hover:underline">Phone to a work PC</a>
+        <a href="/blog/mac-to-windows" className="underline-offset-4 hover:underline">Mac to Windows</a>
         <a href="/blog/" className="underline-offset-4 hover:underline">All guides</a>
         <Link to="/extension" className="underline-offset-4 hover:underline">Chrome extension</Link>
       </nav>

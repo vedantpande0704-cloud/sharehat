@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Move files from Mac to Windows without setup | ShareHat</title>
+<meta name="description" content="Three ways to move files between a Mac and a Windows PC: network file sharing, LocalSend, or a browser with nothing to set up. Honest trade-offs for each.">
+<link rel="canonical" href="https://sharehat.in/blog/mac-to-windows">
+<link rel="icon" type="image/svg+xml" href="/logo/logo.svg">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How to move files from a Mac to a Windows PC">
+<meta property="og:description" content="Network file sharing, LocalSend, or a browser with nothing to set up. Which one fits, and how to do each.">
+<meta property="og:url" content="https://sharehat.in/blog/mac-to-windows">
+<meta property="og:image" content="https://sharehat.in/blog/img/windows-received.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/blog/blog.css">
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@graph": [{"@type": "Article", "headline": "How to move files from a Mac to a Windows PC", "datePublished": "2026-12-20", "dateModified": "2026-12-20", "author": {"@type": "Organization", "name": "ShareHat"}, "publisher": {"@type": "Organization", "name": "ShareHat", "logo": {"@type": "ImageObject", "url": "https://sharehat.in/logo/icon-512.png"}}, "image": "https://sharehat.in/blog/img/windows-received.jpg", "mainEntityOfPage": "https://sharehat.in/blog/mac-to-windows"}, {"@type": "HowTo", "name": "Move files from a mac to a windows pc", "step": [{"@type": "HowToStep", "name": "Open sharehat.in on the Windows PC", "text": "The page shows a 6-character code and a QR code."}, {"@type": "HowToStep", "name": "Open sharehat.in on the Mac", "text": "Type the code under 'Have a code from another device?'. It connects when the sixth character goes in."}, {"@type": "HowToStep", "name": "Pick the files and send", "text": "Click the paperclip or drag files onto the window, then click send."}, {"@type": "HowToStep", "name": "Save it on the PC", "text": "Click Save and the file goes to Downloads."}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Do I need to install anything?", "acceptedAnswer": {"@type": "Answer", "text": "No. ShareHat runs in the browser on both devices. There is no app and no account."}}, {"@type": "Question", "name": "How big can the file be?", "acceptedAnswer": {"@type": "Answer", "text": "Up to 2 GB per file. You can send several files, or a whole folder, in one go."}}, {"@type": "Question", "name": "Is it private?", "acceptedAnswer": {"@type": "Answer", "text": "Files are encrypted in transit and go directly between the two devices when the network allows. If a direct link isn't possible they pass through a relay server, still encrypted. ShareHat doesn't store your files, and the room closes after 30 minutes."}}, {"@type": "Question", "name": "Do both devices need to be on the same Wi-Fi?", "acceptedAnswer": {"@type": "Answer", "text": "No. Both need internet, but they can be on different networks, for example phone data and office Wi-Fi."}}, {"@type": "Question", "name": "Does this work from Windows to Mac too?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Once connected, either computer can send, and files go to your Downloads folder when you click Save."}}]}]}
+</script>
+</head>
+<body>
+<nav class="nav"><a class="brand" href="/"><img src="/logo/logo.svg" alt="">ShareHat</a><a class="cta" href="/app?utm_source=blog&utm_campaign=mac-to-windows">Open ShareHat</a></nav>
+<main>
+<div class="kicker">Guide</div>
+<h1>How to move files from a Mac to a Windows PC</h1>
+<p class="meta">Updated 20 December 2026 · 5 min read</p>
+<p class="lede">AirDrop doesn&#x27;t work with Windows, so moving files between a Mac and a PC takes a workaround. Which one is best depends on whether it&#x27;s a one-off transfer or something you&#x27;ll do every day.</p>
+
+<div class="card tip"><strong>Short answer:</strong> for a one-off transfer, open <a href="/app?utm_source=blog&utm_campaign=mac-to-windows">sharehat.in</a> on both computers, type the code from the PC into the Mac, and send. For regular transfers on the same network, set up file sharing or install LocalSend.</div>
+
+<h2>The options compared</h2>
+<div class="tw"><table>
+<tr><th></th><th>Mac file sharing (SMB)</th><th>LocalSend</th><th>Browser (ShareHat)</th></tr>
+<tr><td>Setup</td><td>Settings on the Mac, plus the Mac&#x27;s address and a password on the PC</td><td>Install the app on both computers</td><td>None</td></tr>
+<tr><td>Same network needed?</td><td>Yes</td><td>Yes</td><td>No, any internet connection</td></tr>
+<tr><td>Best for</td><td>Browsing Mac folders from the PC every day</td><td>Frequent transfers at home or in the office</td><td>A one-off transfer, or computers on different networks</td></tr>
+<tr><td>File size</td><td>No practical limit</td><td>No practical limit</td><td>Up to 2 GB per file</td></tr>
+</table></div>
+<h2>Option 1: Send it in the browser (no setup)</h2>
+<p>Quickest for a one-off transfer, and it works even when the two computers are on different networks.</p>
+
+<h3>1. Open sharehat.in on the Windows PC</h3>
+<p>Any browser works. The page shows a 6-character code and a QR code.</p>
+
+<h3>2. Open sharehat.in on the Mac and type the code</h3>
+<p>In Safari or Chrome, type the code under <em>Have a code from another device?</em>. It connects as soon as the sixth character goes in.</p>
+<figure><img src="/blog/img/mac-join.jpg" alt="ShareHat on a Mac with the code from the PC being typed in" width="1280" height="800" loading="lazy"><figcaption>Type the code shown on the PC.</figcaption></figure>
+
+<h3>3. Pick the files and send</h3>
+<p>Click the paperclip, or drag files straight onto the window, then click send. To send a lot of small files at once, zip them first or send the whole folder.</p>
+<figure><img src="/blog/img/mac-send.jpg" alt="The Mac with a zip file attached, ready to send" width="1280" height="800" loading="lazy"><figcaption>A zip file attached on the Mac.</figcaption></figure>
+
+<h3>4. Save it on the PC</h3>
+<p>The file appears on the PC with a <strong>Save</strong> button. Click it and the file goes to your Downloads folder.</p>
+<figure><img src="/blog/img/windows-received.jpg" alt="ShareHat on the Windows PC showing the received zip file with a Save button" width="1280" height="800" loading="lazy"><figcaption>Received on the PC.</figcaption></figure>
+
+<div class="card"><strong>Good to know</strong>
+<ul>
+<li>Files are encrypted in transit and go directly between the computers when the network allows. If not, they pass through a relay, still encrypted. Nothing is stored on ShareHat's servers.</li>
+<li>Files only live in the open tab, so save them before you close it.</li>
+<li>Either computer can send, so this works from Windows to Mac too.</li>
+</ul></div>
+
+<h2>Option 2: Turn on file sharing on the Mac (SMB)</h2>
+<p>Good if the PC needs to open Mac folders regularly. Both computers must be on the same network.</p>
+<ol>
+<li>On the Mac, open <strong>System Settings</strong>, then <strong>General</strong>, then <strong>Sharing</strong>.</li>
+<li>Click the info button next to <strong>File Sharing</strong> and turn File Sharing on.</li>
+<li>Click <strong>Options</strong>, turn on <strong>Share files and folders using SMB</strong>, tick your user account under <em>Windows File Sharing</em>, enter your password and click OK.</li>
+<li>Note the address shown under <em>File Sharing: On</em>. It looks like <code>smb://192.168.1.20</code>.</li>
+<li>On the PC, open File Explorer and type that address in the bar as <code>\\192.168.1.20</code>, then sign in with your Mac user name and password.</li>
+</ol>
+<p>The catch: it takes a few minutes to set up, it only works on the same network, and Apple notes that passwords for Windows sharing may be stored less securely, so turn the account off when you're not using it.</p>
+
+<h2>Option 3: LocalSend</h2>
+<p>Good if you move files between the two computers often. LocalSend is a free, open-source app for Windows, macOS, Linux, Android and iOS.</p>
+<ol>
+<li>Install LocalSend on both computers from <a href="https://localsend.org/" rel="noopener">localsend.org</a>.</li>
+<li>Open it on both. With both on the same Wi-Fi, they find each other.</li>
+<li>Pick the files on the Mac, choose the PC, and accept on the PC.</li>
+</ol>
+<p>The catch: you need to install it on both, and both computers must be on the same local network.</p>
+
+<h2>What about a USB drive?</h2>
+<p>It works, but check the format first. Drives formatted as exFAT open on both Mac and Windows. NTFS drives are read-only on a Mac without extra software, and APFS or Mac OS Extended drives don't open on Windows at all.</p>
+
+<h2>FAQ</h2>
+<h3>Do I need to install anything?</h3>
+<p>No. ShareHat runs in the browser on both devices. There is no app and no account.</p>
+<h3>How big can the file be?</h3>
+<p>Up to 2 GB per file. You can send several files, or a whole folder, in one go.</p>
+<h3>Is it private?</h3>
+<p>Files are encrypted in transit and go directly between the two devices when the network allows. If a direct link isn&#x27;t possible they pass through a relay server, still encrypted. ShareHat doesn&#x27;t store your files, and the room closes after 30 minutes.</p>
+<h3>Do both devices need to be on the same Wi-Fi?</h3>
+<p>No. Both need internet, but they can be on different networks, for example phone data and office Wi-Fi.</p>
+<h3>Does this work from Windows to Mac too?</h3>
+<p>Yes. Once connected, either computer can send, and files go to your Downloads folder when you click Save.</p>
+
+<h2>Try it now</h2>
+<p>Open ShareHat on both computers. Connecting takes one code.</p>
+<a class="big-cta" href="/app?utm_source=blog&utm_campaign=mac-to-windows">Open ShareHat</a>
+</main>
+<footer><a href="/blog/">More guides</a><a href="/about">About ShareHat</a><a href="/privacy">Privacy</a><span>Don't email yourself. Just hat it.</span></footer>
+</body>
+</html>
