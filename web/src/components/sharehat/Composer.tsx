@@ -377,7 +377,14 @@ export function Composer({ engine, connected, compact, className }: { engine: Sh
         <AnimatePresence initial={false} mode="popLayout">
           {has && (
             <motion.span key="send" initial={{ scale: 0.4, opacity: 0, rotate: -60 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={{ scale: 0.4, opacity: 0, rotate: 60 }} transition={{ type: "spring", stiffness: 600, damping: 28 }} className="flex">
-              <Button type="submit" size={compact ? "icon-sm" : "icon"} variant={secret ? "white" : "default"} className={cn("pointer-coarse:size-11", secret && "text-[#111]")} aria-label={secret ? "Send secret" : drafts.length ? `Send ${drafts.length} file${drafts.length > 1 ? "s" : ""}${text.trim() ? " and message" : ""}` : connected ? "Send" : "Queue message"}>
+              <Button
+                type="submit"
+                // Keep focus in the text box: on phones, blurring it brings the bottom menu back and moves this button before the tap lands.
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
+                size={compact ? "icon-sm" : "icon"}
+                variant={secret ? "white" : "default"}
+                className={cn("pointer-coarse:size-11", secret && "text-[#111]")} aria-label={secret ? "Send secret" : drafts.length ? `Send ${drafts.length} file${drafts.length > 1 ? "s" : ""}${text.trim() ? " and message" : ""}` : connected ? "Send" : "Queue message"}>
                 <ArrowUpIcon className="size-5" strokeWidth={2.4} />
               </Button>
             </motion.span>
