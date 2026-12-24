@@ -27,6 +27,7 @@
 - [About ShareHat](https://sharehat.in/about)
 - [Open the app](https://sharehat.in/)
 - [How it works](https://sharehat.in/how-it-works)
+- [Chrome extension](https://sharehat.in/extension): send links and text from Chrome to your phone
 - [Privacy](https://sharehat.in/privacy)
 - [Guides](https://sharehat.in/blog/)
 - [iPhone to Windows](https://sharehat.in/blog/iphone-to-windows)

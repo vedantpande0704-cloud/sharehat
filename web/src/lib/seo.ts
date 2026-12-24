@@ -21,12 +21,13 @@ export const PAGE_SEO: Record<string, PageSeo> = {
   "/privacy": {
     path: "/privacy",
     title: "Privacy Policy · ShareHat",
-    description: "What ShareHat processes to connect your devices, and what it never sees.",
+    description:
+      "What ShareHat processes to connect your devices: files are sent encrypted, our servers don't keep their contents, and rooms close after about 30 minutes.",
   },
   "/terms": {
     path: "/terms",
     title: "Terms of Service · ShareHat",
-    description: "The rules for using ShareHat, the free browser app for sharing files between devices.",
+    description: "The rules for using ShareHat, the free browser app for sharing files between devices without an app or account.",
   },
   "/404": {
     path: "/404",
