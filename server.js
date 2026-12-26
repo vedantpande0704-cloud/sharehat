@@ -28,7 +28,7 @@ app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), clipboard-read=(self), clipboard-write=(self)');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com https://*.googletagmanager.com; media-src 'self' blob:; connect-src 'self' blob: ws: wss: https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self';"
+    "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://www.google-analytics.com https://*.google-analytics.com https://*.googletagmanager.com; media-src 'self' blob:; connect-src 'self' blob: ws: wss: https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none';"
   );
 
   if (process.env.NODE_ENV === 'production' || req.secure) {
@@ -643,7 +643,11 @@ app.get(/^\/(?!api\/|socket\.io\/).*/, (req, res, next) => {
   const route = req.path.replace(/\/+$/, '') || '/';
   const file = PRERENDERED[route];
   if (file) return res.sendFile(path.join(WEB_DIST, file), (err) => err && next());
-  if (APP_ROUTES.has(route)) return res.sendFile(path.join(WEB_DIST, 'index.html'), (err) => err && next());
+  if (APP_ROUTES.has(route)) {
+    // /app is the same page as / (invite links land there), so keep it out of search results.
+    if (route === '/app') res.set('X-Robots-Tag', 'noindex, follow');
+    return res.sendFile(path.join(WEB_DIST, 'index.html'), (err) => err && next());
+  }
   res.status(404).sendFile(path.join(WEB_DIST, '404.html'), (err) => err && res.status(404).end());
 });
 

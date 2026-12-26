@@ -521,7 +521,7 @@ function Sidebar({ state, engine, nav, canEnd, onEnd, onHow, onCollapse }: { sta
       <button type="button" className={item} onClick={onHow}>
         <CircleHelpIcon className="size-4" /> How it works
       </button>
-      <a href="/blog" className={item}>
+      <a href="/blog/" className={item}>
         <BookOpenIcon className="size-4" /> Guides
       </a>
       <Link to="/privacy" className={item}>

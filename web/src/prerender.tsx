@@ -44,8 +44,10 @@ function aboutJsonLd() {
     {
       "@context": "https://schema.org",
       "@type": "WebApplication",
+      "@id": `${SITE}/#app`,
       name: "ShareHat",
-      url: SITE,
+      url: `${SITE}/`,
+      publisher: { "@id": `${SITE}/#org` },
       description: DEFINITION,
       applicationCategory: "UtilitiesApplication",
       operatingSystem: "Any (web browser): iOS, Android, Windows, macOS, ChromeOS, Linux",
@@ -73,7 +75,7 @@ function aboutJsonLd() {
       "@type": "FAQPage",
       mainEntity: FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
     },
-    { "@context": "https://schema.org", "@type": "WebSite", name: "ShareHat", url: SITE },
+    { "@context": "https://schema.org", "@type": "WebSite", "@id": `${SITE}/#site`, name: "ShareHat", url: `${SITE}/`, publisher: { "@id": `${SITE}/#org` } },
   ]
 }
 

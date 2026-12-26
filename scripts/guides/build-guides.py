@@ -254,13 +254,23 @@ def page(g):
         "@graph": [
             {
                 "@type": "Article",
+                "@id": f"{url}#article",
                 "headline": g["headline"],
                 "datePublished": DATE,
                 "dateModified": DATE,
-                "author": {"@type": "Organization", "name": "ShareHat"},
-                "publisher": {"@type": "Organization", "name": "ShareHat", "logo": {"@type": "ImageObject", "url": f"{SITE}/logo/icon-512.png"}},
+                "author": {"@type": "Organization", "@id": f"{SITE}/#org", "name": "ShareHat"},
+                "publisher": {"@type": "Organization", "@id": f"{SITE}/#org", "name": "ShareHat", "logo": {"@type": "ImageObject", "url": f"{SITE}/logo/icon-512.png"}},
                 "image": SITE + g["image"],
                 "mainEntityOfPage": url,
+                "isPartOf": {"@id": f"{SITE}/#site"},
+            },
+            {
+                "@type": "BreadcrumbList",
+                "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": "ShareHat", "item": f"{SITE}/"},
+                    {"@type": "ListItem", "position": 2, "name": "Guides", "item": f"{SITE}/blog/"},
+                    {"@type": "ListItem", "position": 3, "name": g["headline"], "item": url},
+                ],
             },
             {"@type": "HowTo", "name": g["headline"].replace("How to ", "").capitalize(), "step": [{"@type": "HowToStep", "name": n, "text": t} for n, t in g["howto"]]},
             {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faq]},
